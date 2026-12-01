@@ -305,7 +305,7 @@ $ sed -n '100,112p' lib/protocol/encryption.go
 			<li><strong>Find the core algorithm</strong> — the idea the program exists to express.</li>
 			<li><strong>Do archaeology</strong> — recover the <em>why</em> from the git history.</li>
 			<li><strong>Write the notes down</strong> — into <code>AGENTS.md</code>, for the assistant.</li>
-			<li><strong>Write the articles</strong> — for the humans, including future you.</li>
+			<li><strong>Write the articles</strong> — for the humans, indexed from <code>HACKING.md</code>.</li>
 			<li><strong>Prove it</strong> — make a small, safe, verified change.</li>
 		</ol>
 		<figure>
@@ -1328,6 +1328,12 @@ Those exist only in the code.
   `128 * DeprecatedPullers` (v27) is a unit conversion from
   "number of workers" to "KiB of outstanding data" — see 42cc64e2e.
 
+## Where the human documentation is
+
+HACKING.md indexes four explainer articles under docs/. Read
+docs/weird-parts.md before touching anything that looks obsolete,
+and docs/glossary.md before using any domain term in a commit message.
+
 ## Build and test
 
 - Go 1.26.2 (go.mod). Build driver is build.go:
@@ -1392,7 +1398,7 @@ Those exist only in the code.
 			A set that works well:
 		</p>
 		<dl>
-			<dt>1. <em>The Tour</em> — “what is this program, in 1,000 words”</dt>
+			<dt>1. <code>docs/tour.md</code> — <em>The Tour</em>: “what is this program, in 1,000 words”</dt>
 			<dd>
 				<p>
 					What problem it solves, the five concepts you must know (for Syncthing: device, folder, file, block, index), the binaries it builds, and a map of the packages.
@@ -1400,7 +1406,7 @@ Those exist only in the code.
 				</p>
 			</dd>
 
-			<dt>2. <em>The Trace</em> — “follow one thing all the way through”</dt>
+			<dt>2. <code>docs/trace-a-change.md</code> — <em>The Trace</em>: “follow one thing all the way through”</dt>
 			<dd>
 				<p>
 					Step 3's trace, cleaned up into narrative, with a diagram.
@@ -1408,7 +1414,7 @@ Those exist only in the code.
 				</p>
 			</dd>
 
-			<dt>3. <em>The Weird Parts</em> — “why the code that looks wrong is right”</dt>
+			<dt>3. <code>docs/weird-parts.md</code> — <em>The Weird Parts</em>: “why the code that looks wrong is right”</dt>
 			<dd>
 				<p>
 					Step 5's archaeology, written up as short stories.
@@ -1419,7 +1425,7 @@ Those exist only in the code.
 				</p>
 			</dd>
 
-			<dt>4. <em>The Glossary</em></dt>
+			<dt>4. <code>docs/glossary.md</code> — <em>The Glossary</em></dt>
 			<dd>
 				<p>
 					Every domain term, what it means <em>in this project</em>, where its type is defined, and — critically — the terms that mean something different than you would expect.
@@ -1458,6 +1464,122 @@ not actually verified, do not write it — list it at the end under
 			A good test before you commit it: for every claim in the article, can you point at the command that proves it?
 			If not, it is not a finding.  It is a guess that survived editing.
 		</p>
+		<section>
+			<h1>Give Them an Index: <code>HACKING.md</code></h1>
+			<p>
+				Four files in a <code>docs/</code> directory that nothing points at will not be read.
+				So the last thing this step produces is a single page that links to all of them.
+			</p>
+			<p>
+				The conventional name for “how to work on this code” is <strong><code>HACKING.md</code></strong>.
+				It is an informal convention rather than a standard — GNOME, GIMP, Tor, systemd and Mir all ship one, and no two agree on the contents.
+				In practice they hold coding style, build steps, how to submit patches, and sometimes a map of the code.
+				Older projects use a plain <code>HACKING</code> file with no extension.
+			</p>
+			<p>
+				<strong>Look before you write.</strong>
+				This matters more than it sounds:
+			</p>
+			<figure>
+				<pre>
+$ ls HACKING.md HACKING docs/ 2&gt;/dev/null
+$ ls *.md
+CONDUCT.md
+CONTRIBUTING.md
+GOALS.md
+README-Docker.md
+README.md
+				</pre>
+			</figure>
+			<p>
+				The first command printed nothing — Syncthing has no <code>HACKING</code> file and no <code>docs/</code> directory — so here you create both.
+				But run the check every time, because the rule is:
+			</p>
+			<ul>
+				<li><code>HACKING.md</code> (or <code>HACKING</code>) already exists — <strong>add a section to it</strong>.  Do not replace it.</li>
+				<li>A <code>docs/</code> directory already exists — put the articles there, and link them from wherever developers already start reading.</li>
+				<li>Only <code>CONTRIBUTING.md</code> exists — that file is about <em>process</em> (how to submit a patch).  Comprehension is a different subject, so a new <code>HACKING.md</code> is the cleaner split.</li>
+				<li>Nothing exists — create <code>HACKING.md</code>.</li>
+			</ul>
+			<p>
+				That first rule needs saying out loud, because this is a trap the assistant will walk straight into.
+				Ask it to “create <code>HACKING.md</code>” and, if one already exists, it will cheerfully write over somebody's work.
+				It is the same discipline as the rest of this article — do not destroy what you have not read — applied to documentation instead of code:
+			</p>
+			<figure>
+				<pre>
+First check whether HACKING.md, HACKING, or docs/ already exists.
+
+If any of them do: show me what is there, and propose an ADDITION.
+Do not rewrite or reorganize what is already in the file.
+
+If none do: create HACKING.md.
+				</pre>
+			</figure>
+			<p>
+				Keep the index short.  It is a signpost, not a document:
+			</p>
+			<figure>
+				<pre>
+# HACKING.md
+
+How to work on Syncthing's source.
+
+## Start here
+
+Four short articles, in the order a newcomer should read them:
+
+1. docs/tour.md           - what this program is, and how its packages fit
+2. docs/trace-a-change.md - one file change, followed from disk to the network
+3. docs/weird-parts.md    - why the code that looks wrong is right
+4. docs/glossary.md       - device, folder, block, index, version vector
+
+## Two centres, do not confuse them
+
+- lib/model/    is where the work happens.  It changes constantly, and
+                almost nothing imports it.
+- lib/protocol/ is the core.  135 files import it, and it barely changes.
+                The sync algorithm lives here.
+
+## Build and test
+
+    go run build.go build
+    go run build.go test
+    go test ./lib/...        # or a single package
+
+Requires Go 1.26.2 (see go.mod).
+CONTRIBUTING.md has the pull request rules.
+
+## Wire protocol
+
+Specified at https://docs.syncthing.net/specs/bep-v1.html
+That spec does not define conflict handling - that is code only.
+See lib/protocol/vector.go.
+				</pre>
+			</figure>
+			<p>
+				With that file in place, the repository now carries three pieces of writing with three different audiences:
+			</p>
+			<figure>
+				<pre>
+   ┌──────────────┐
+   │  README.md   │   people who USE the program
+   └──────────────┘
+   ┌──────────────┐
+   │  HACKING.md  │   people who will WORK on the code   ─┐
+   └──────────────┘                                       │ links to
+   ┌──────────────┐                                       ▼
+   │  AGENTS.md   │   the assistant                  docs/tour.md
+   └──────┬───────┘                                  docs/trace-a-change.md
+          │                                          docs/weird-parts.md
+          └──────────── also links to ──────────────▶ docs/glossary.md
+				</pre>
+			</figure>
+			<p>
+				That last arrow is the one people forget.
+				Add a line to <code>AGENTS.md</code> pointing at <code>HACKING.md</code> and the articles, and the work you just did for the humans starts paying the assistant back too — the next session begins already knowing where the explanations are, instead of rediscovering them.
+			</p>
+		</section>
 	</section>
 	<section>
 		<h1>Step 8: Prove It — Make a Small Change</h1>
@@ -1659,7 +1781,7 @@ wrong — fix the test, not the code.
 			<li><strong>Find the core algorithm.</strong>  Churn and commit messages point at the edges; the central idea is the code that stopped changing.  Rank packages by how many files <em>import</em> them, and ask about invariants and state rather than call paths.</li>
 			<li><strong>Do archaeology for the <em>why</em>.</strong>  <code>git log --follow</code> for renames, <code>git log -S</code> for magic numbers and strange comments, <code>git log --grep</code> for the big migrations.  The code has the what; only the history has the why.</li>
 			<li><strong>Write <code>AGENTS.md</code> for the machine</strong> — short, and mostly the things that are unguessable: reversed decisions, lying vocabulary, weird code that something depends on, and facts newer than the model's training data.</li>
-			<li><strong>Write the articles for the humans</strong> — the Tour, the Trace, the Weird Parts, the Glossary — from verified findings only.  Then edit them yourself.</li>
+			<li><strong>Write the articles for the humans</strong> — the Tour, the Trace, the Weird Parts, the Glossary — from verified findings only, as real files under <code>docs/</code>.  Index them from <code>HACKING.md</code>, editing it rather than overwriting it if it already exists.  Then edit the articles yourself.</li>
 			<li><strong>Prove it with a small change</strong>, backed by characterization tests that assert what the code <em>does</em>, not what it should do.  Ask for the command and its output, not for reassurance.</li>
 		</ol>
 	</section>
