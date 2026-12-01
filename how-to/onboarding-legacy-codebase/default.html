@@ -53,7 +53,7 @@
 	</p>
 	<p>
 		By “<strong>onboarding</strong>” I mean the thing you do in your first week on a codebase you did not write:
-		figuring out what the program <em>is</em>, where it starts, how the pieces fit, which parts are essential, which parts are scar tissue — and getting to the point where you can make a small change without being afraid.
+		figuring out what the program <em>is</em>, where it starts, how the pieces fit, which parts are essential, which parts are only leftovers from old decisions — and getting to the point where you can make a small change without being afraid.
 	</p>
 	<p>
 		By “<strong>legacy codebase</strong>” I mean roughly what Michael Feathers meant: code you have inherited, that is older than your knowledge of it, and that you cannot safely change yet.
@@ -1080,14 +1080,14 @@ files in the repo live there.
 				</p>
 			</dd>
 
-			<dt>3. <em>The Scar Tissue</em> — “why the weird parts are weird”</dt>
+			<dt>3. <em>The Weird Parts</em> — “why the code that looks wrong is right”</dt>
 			<dd>
 				<p>
 					Step 4's archaeology, written up as short stories.
 					The puller rename.  The <code>internal/</code> reversal.  The LevelDB-to-SQLite migration and why <code>olddb/</code> must survive.  The encryption fallback and which peers depend on it.
 				</p>
 				<p>
-					This is the most valuable article of the three and the one nobody ever writes, because without an assistant the research is a week of work.
+					This is the most valuable article of the four and the one nobody ever writes, because without an assistant the research is a week of work.
 				</p>
 			</dd>
 
@@ -1103,7 +1103,7 @@ files in the repo live there.
 		</p>
 		<figure>
 			<pre>
-Write "The Scar Tissue" — an article for a developer who is new to
+Write "The Weird Parts" — an article for a developer who is new to
 this codebase, explaining the parts that look wrong but are not.
 
 Use ONLY the findings in our conversation and in AGENTS.md. Every
@@ -1330,7 +1330,7 @@ wrong — fix the test, not the code.
 			<li><strong>Trace one real path end to end</strong>, and give it permission to say “LOST THE TRAIL HERE”.  Then re-walk it for the error paths.</li>
 			<li><strong>Do archaeology for the <em>why</em>.</strong>  <code>git log --follow</code> for renames, <code>git log -S</code> for magic numbers and strange comments, <code>git log --grep</code> for the big migrations.  The code has the what; only the history has the why.</li>
 			<li><strong>Write <code>AGENTS.md</code> for the machine</strong> — short, and mostly the things that are unguessable: reversed decisions, lying vocabulary, weird code that something depends on, and facts newer than the model's training data.</li>
-			<li><strong>Write the articles for the humans</strong> — the Tour, the Trace, the Scar Tissue, the Glossary — from verified findings only.  Then edit them yourself.</li>
+			<li><strong>Write the articles for the humans</strong> — the Tour, the Trace, the Weird Parts, the Glossary — from verified findings only.  Then edit them yourself.</li>
 			<li><strong>Prove it with a small change</strong>, backed by characterization tests that assert what the code <em>does</em>, not what it should do.  Ask for the command and its output, not for reassurance.</li>
 		</ol>
 	</section>
