@@ -53,7 +53,7 @@
 	</p>
 	<p>
 		By “<strong>onboarding</strong>” I mean the thing you do in your first week on a codebase you did not write:
-		figuring out what the program <em>is</em>, where it starts, how the pieces fit, which parts are load-bearing, which parts are scar tissue — and getting to the point where you can make a small change without being afraid.
+		figuring out what the program <em>is</em>, where it starts, how the pieces fit, which parts are essential, which parts are scar tissue — and getting to the point where you can make a small change without being afraid.
 	</p>
 	<p>
 		By “<strong>legacy codebase</strong>” I mean roughly what Michael Feathers meant: code you have inherited, that is older than your knowledge of it, and that you cannot safely change yet.
@@ -108,7 +108,7 @@ bytes of Go      3,348,924
 		<p>
 			Syncthing is a good teaching example precisely because it is <em>not</em> a horror story.
 			It is actively maintained, it has tests, and it has a <code>CONTRIBUTING.md</code>.
-			It is “legacy” in the way most codebases you will actually inherit are legacy: it is <em>thirteen years deep</em>, it has been restructured several times, it carries compatibility code for formats that no longer exist, and every one of its load-bearing decisions was made in a conversation you were not in.
+			It is “legacy” in the way most codebases you will actually inherit are legacy: it is <em>thirteen years deep</em>, it has been restructured several times, it carries compatibility code for formats that no longer exist, and every important decision in it was made in a conversation you were not in.
 		</p>
 		<p>
 			(If your codebase <em>is</em> a horror story — no tests, no docs, no surviving authors — everything here still applies.  You will just lean harder on Step 4 and Step 7.)
@@ -818,7 +818,7 @@ $ git log -S'"Legacy", no offset additional data' \
 				It is not confusion; it is wire compatibility.  It must not be deleted.
 			</p>
 			<p>
-				That is the difference between “scary code” and “load-bearing code”, and it took one command to establish.
+				That is the difference between code that is merely confusing and code that is there for a reason — and it took one command to establish.
 			</p>
 			<p>
 				So, set the assistant loose on it:
@@ -953,7 +953,7 @@ LegacyDatabase LocationEnum = "legacyDatabase"
 		</blockquote>
 		<p>
 			Not what the code says — the assistant can read the code.
-			Write down the things that are true but <em>unguessable</em>: the reversed decisions, the stale vocabulary, the load-bearing weirdness, and above all the things a model will otherwise get wrong from memory.
+			Write down the things that are true but <em>unguessable</em>: the reversed decisions, the stale vocabulary, the weirdness that is deliberate, and above all the things a model will otherwise get wrong from memory.
 			The documented rule of thumb says the same thing: “[o]nly write down what Claude can't find by reading the repo, or what it would otherwise spend time rediscovering every session”, and “[a]nything you've had to correct twice already”.
 		</p>
 		<p>
@@ -994,7 +994,7 @@ files in the repo live there.
 
 - lib/protocol/encryption.go: the `// "Legacy", no offset additional
   data?` fallback is WIRE COMPATIBILITY with peers older than
-  3b7a57d10 (2021-02-02). It is not confusion. It is load-bearing.
+  3b7a57d10 (2021-02-02). It is not confusion. Deleting it breaks syncing with older peers.
 - lib/config/migrations.go: every migrateToConfigVNN function is a
   one-way upgrade for a config format that users still have on disk.
   `128 * DeprecatedPullers` (v27) is a unit conversion from
@@ -1279,7 +1279,7 @@ wrong — fix the test, not the code.
 				</p>
 			</dd>
 
-			<dt>Helpfully modernizing the load-bearing weirdness</dt>
+			<dt>Helpfully deleting code that is there for a reason</dt>
 			<dd>
 				<p>
 					Give an assistant <code>internal/db/olddb/</code> and ask it to improve the code, and it may well offer to delete a package full of "obsolete" LevelDB handling.
@@ -1329,7 +1329,7 @@ wrong — fix the test, not the code.
 			<li><strong>Ask for a map, not a summary.</strong>  Falsifiable structure beats fluent prose.  Give it permission to say UNSURE.</li>
 			<li><strong>Trace one real path end to end</strong>, and give it permission to say “LOST THE TRAIL HERE”.  Then re-walk it for the error paths.</li>
 			<li><strong>Do archaeology for the <em>why</em>.</strong>  <code>git log --follow</code> for renames, <code>git log -S</code> for magic numbers and strange comments, <code>git log --grep</code> for the big migrations.  The code has the what; only the history has the why.</li>
-			<li><strong>Write <code>AGENTS.md</code> for the machine</strong> — short, and mostly the things that are unguessable: reversed decisions, lying vocabulary, load-bearing weirdness, and facts newer than the model's training data.</li>
+			<li><strong>Write <code>AGENTS.md</code> for the machine</strong> — short, and mostly the things that are unguessable: reversed decisions, lying vocabulary, weird code that something depends on, and facts newer than the model's training data.</li>
 			<li><strong>Write the articles for the humans</strong> — the Tour, the Trace, the Scar Tissue, the Glossary — from verified findings only.  Then edit them yourself.</li>
 			<li><strong>Prove it with a small change</strong>, backed by characterization tests that assert what the code <em>does</em>, not what it should do.  Ask for the command and its output, not for reassurance.</li>
 		</ol>
