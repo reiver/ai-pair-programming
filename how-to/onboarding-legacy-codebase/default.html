@@ -1,0 +1,1360 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" vocab="https://schema.org/" typeof="TechArticle" class="article">
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="/text-readability/readmode.css" />
+<title>How-To Onboard to a Legacy Codebase with an AI Coding Assistant: A Developers' Guide</title>
+<meta name="author" content="Charles Iliya Krempeaux" />
+<meta name="category" content="agents.md" />
+<meta name="category" content="ai" />
+<meta name="category" content="ai pair programming" />
+<meta name="category" content="artificial intelligence" />
+<meta name="category" content="claude code" />
+<meta name="category" content="code archaeology" />
+<meta name="category" content="coding assistant" />
+<meta name="category" content="context engineering" />
+<meta name="category" content="context rot" />
+<meta name="category" content="git" />
+<meta name="category" content="how-to" />
+<meta name="category" content="large language model" />
+<meta name="category" content="legacy code" />
+<meta name="category" content="llm" />
+<meta name="category" content="onboarding" />
+<meta name="category" content="pair programming" />
+<meta name="category" content="software archaeology" />
+</head>
+<body>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+	<ol>
+		<li><a href="/">Home</a></li>
+		<li><a href="../../"><abbr title="artificial intelligence">AI</abbr> Pair Programming</a></li>
+		<li><a href="../">How-To</a></li>
+		<li><a href="./" aria-current="page">Onboard to a Legacy Codebase</a></li>
+	</ol>
+</nav>
+
+<main>
+<article>
+	<header>
+		<hgroup>
+			<h1 property="headline">How-To Onboard to a Legacy Codebase</h1>
+			<p>
+				<code>git log --follow</code>
+				<code>git log -S</code>
+				<code>AGENTS.md</code>
+			</p>
+		</hgroup>
+		<p>
+			by <a href="https://reiver.link/">Charles Iliya Krempeaux</a>
+		</p>
+	</header>
+	<p>
+		This article goes over how-to <strong>onboard</strong> to a <strong>legacy codebase</strong> — using an <abbr title="large language model">LLM</abbr> based <abbr title="artificial intelligence">AI</abbr> <strong>coding assistant</strong> as your pair.
+	</p>
+	<p>
+		By “<strong>onboarding</strong>” I mean the thing you do in your first week on a codebase you did not write:
+		figuring out what the program <em>is</em>, where it starts, how the pieces fit, which parts are load-bearing, which parts are scar tissue — and getting to the point where you can make a small change without being afraid.
+	</p>
+	<p>
+		By “<strong>legacy codebase</strong>” I mean roughly what Michael Feathers meant: code you have inherited, that is older than your knowledge of it, and that you cannot safely change yet.
+		(Feathers' own, sharper definition is “<em>code without tests</em>”.)
+	</p>
+	<p>
+		The short version of this article is:
+	</p>
+	<blockquote>
+		<p>
+			A <strong>coding assistant</strong> is very good at <em>reading a lot of code quickly</em> and very bad at <em>knowing that it is wrong</em>.
+			So, use it as a <strong>search-and-summarize engine</strong> whose every claim you can cheaply check — and spend the time you save on the one thing it genuinely cannot do: recovering <em>why</em> the code is like this.
+		</p>
+	</blockquote>
+	<section>
+		<h1>The Codebase We Will Use</h1>
+		<p>
+			Hand-waving is easy when nobody can check it.
+			So, every command in this article was run against a <em>real</em>, <em>public</em> codebase, and the output you see is the output I got.
+		</p>
+		<p>
+			The codebase is <strong>Syncthing</strong> — a continuous file-synchronization program, written in Go:
+		</p>
+		<pre><code>
+https://github.com/syncthing/syncthing
+		</code></pre>
+		<p>
+			You can follow along:
+		</p>
+		<figure>
+			<pre>
+$ git clone https://github.com/syncthing/syncthing.git
+$ cd syncthing
+			</pre>
+		</figure>
+		<p>
+			Here is what you are walking into (every number below is measured, not estimated — the commands are in the next section):
+		</p>
+		<figure>
+			<pre>
+first commit     2013-12-15   ("REBASE!", by Jakob Borg)
+age              ~13 years
+commits          8,237
+authors          408
+releases (tags)  700
+tracked files    945
+Go files         548
+lines of Go      121,590
+bytes of Go      3,348,924
+			</pre>
+		</figure>
+		<p>
+			Syncthing is a good teaching example precisely because it is <em>not</em> a horror story.
+			It is actively maintained, it has tests, and it has a <code>CONTRIBUTING.md</code>.
+			It is “legacy” in the way most codebases you will actually inherit are legacy: it is <em>thirteen years deep</em>, it has been restructured several times, it carries compatibility code for formats that no longer exist, and every one of its load-bearing decisions was made in a conversation you were not in.
+		</p>
+		<p>
+			(If your codebase <em>is</em> a horror story — no tests, no docs, no surviving authors — everything here still applies.  You will just lean harder on Step 4 and Step 7.)
+		</p>
+	</section>
+	<section>
+		<h1>Why You Cannot Just Paste the Codebase In</h1>
+		<p>
+			The obvious idea — “the model has a big context window, I will just give it the whole repository” — does not work.
+			It is worth understanding exactly <em>why</em>, because the reason shapes everything else in this article.
+		</p>
+		<p>
+			First, the arithmetic.
+			Source code tokenizes at roughly 3 to 4 bytes per token.
+			Syncthing's Go source is:
+		</p>
+		<figure>
+			<pre>
+$ find . -name '*.go' -not -path './.git/*' -print0 | xargs -0 cat | wc -c
+ 3348924
+			</pre>
+		</figure>
+		<p>
+			So the Go alone is on the order of <strong>a million tokens</strong>.
+			All 945 tracked files come to 13,859,864 bytes — on the order of <strong>four million tokens</strong>.
+			And that is one mid-sized program.
+		</p>
+		<p>
+			Second — and this is the part people miss — <em>even if it fit, it would not help</em>.
+		</p>
+		<p>
+			Anthropic's engineering write-up on context engineering names the effect <strong>context rot</strong>:
+		</p>
+		<blockquote>
+			<p>
+				“as the number of tokens in the context window increases, the model's ability to accurately recall information from that context decreases.”
+			</p>
+		</blockquote>
+		<p>
+			And gives the mechanism:
+		</p>
+		<blockquote>
+			<p>
+				“<abbr title="large language model">LLM</abbr>s have an ‘attention budget’ that they draw on when parsing large volumes of context.
+				Every new token introduced depletes this budget by some amount.”
+			</p>
+		</blockquote>
+		<p>
+			Because a transformer lets “every token […] attend to every other token across the entire context”, you get “<em>n² pairwise relationships for n tokens</em>” — and the model's ability to hold those relationships “gets stretched thin”.
+			It is, in their words, “a performance gradient rather than a hard cliff”.
+		</p>
+		<p>
+			This is measured, not folklore.
+			Chroma's <em>Context Rot</em> report evaluated 18 models and concluded:
+		</p>
+		<blockquote>
+			<p>
+				“models do not use their context uniformly; instead, their performance grows increasingly unreliable as input length grows.”
+			</p>
+		</blockquote>
+		<p>
+			Two of their findings matter specifically for codebases.
+		</p>
+		<p>
+			One: <strong>distractors hurt</strong>.  “Even a single distractor reduces performance relative to the baseline (needle only), and adding four distractors compounds this degradation further.”
+			A large codebase is <em>made of distractors</em> — six functions named <code>Start</code>, four things called <code>Config</code>, three abandoned implementations of the same idea.
+		</p>
+		<p>
+			Two — and this one is genuinely counter-intuitive — <strong>coherence hurts</strong>:
+		</p>
+		<blockquote>
+			<p>
+				“Surprisingly, we find that structural coherence consistently hurts model performance. […] Across all 18 models and needle-haystack configurations, we observe a consistent pattern that models perform better on shuffled haystacks than on logically structured ones.”
+			</p>
+		</blockquote>
+		<p>
+			A well-organized repository is the maximally coherent haystack.
+		</p>
+		<p>
+			The RULER benchmark makes the same point from the other direction.
+			Models “achiev[e] nearly perfect accuracy in the vanilla <abbr title="needle in a haystack">NIAH</abbr> test”, but “almost all models exhibit large performance drops as the context length increases” — and “[w]hile these models all claim context sizes of 32K tokens or greater, only half of them can maintain satisfactory performance at the length of 32K”.
+		</p>
+		<p>
+			The practical conclusion:
+		</p>
+		<blockquote>
+			<p>
+				“good context engineering means finding the <em>smallest possible</em> set of high-signal tokens that maximize the likelihood of some desired outcome.”
+			</p>
+		</blockquote>
+		<p>
+			So the whole game of onboarding with a coding assistant is: <strong>keep the context small and the signal high</strong>.
+			Which means letting the assistant <em>search</em> rather than <em>swallow</em> — maintaining “lightweight identifiers (file paths, stored queries, web links, etc.)” and loading the actual content “at runtime using tools”.
+		</p>
+		<p>
+			That is how the good assistants already work.
+			Of Claude Code specifically: “<code>CLAUDE.md</code> files are naively dropped into context up front, while primitives like <code>glob</code> and <code>grep</code> allow it to navigate its environment and retrieve files just-in-time.”
+		</p>
+		<p>
+			Which gives us the first operational rule:
+		</p>
+		<blockquote>
+			<p>
+				<strong>Do not paste code into the chat.</strong>
+				Point the assistant at the repository and let it go find things.
+				Every byte you paste by hand is a byte of attention budget you spent on <em>your</em> guess about what is relevant.
+			</p>
+		</blockquote>
+	</section>
+	<section>
+		<h1>The Rule: Nothing Without a Citation</h1>
+		<p>
+			Before the steps, the discipline.  Everything else depends on it.
+		</p>
+		<p>
+			An <abbr title="large language model">LLM</abbr> produces a confident, fluent, well-organized answer whether or not it has any idea what it is talking about.
+			On a codebase, this has a specific and nasty failure mode: the assistant answers from <em>memory of codebases like yours</em> instead of from <em>your codebase</em>.
+			Syncthing is a popular open-source project, so a model has very likely seen it in training.
+			Ask it “how does Syncthing's database work?” and you may get a fluent, plausible, entirely out-of-date answer — describing LevelDB, which Syncthing <em>stopped using in 2025</em>.
+		</p>
+		<p>
+			The fix is cheap and you should apply it from the first message:
+		</p>
+		<blockquote>
+			<p>
+				<strong>Every claim must come with a <code>file:line</code> citation, and you must spot-check them.</strong>
+			</p>
+		</blockquote>
+		<p>
+			Put it in your very first prompt, and keep it in the project's instruction file (Step 5) so you never have to say it again:
+		</p>
+		<figure>
+			<pre>
+For every factual claim you make about this codebase, cite the
+file and line number you got it from, like lib/model/model.go:412.
+If you cannot find it in the code, say "not found in the repo" —
+do not answer from general knowledge about projects like this one.
+			</pre>
+		</figure>
+		<p>
+			Then <em>check some of them</em>.  Not all — some.  Pick two or three per answer:
+		</p>
+		<figure>
+			<pre>
+$ sed -n '100,112p' lib/protocol/encryption.go
+			</pre>
+		</figure>
+		<p>
+			Why bother, when the assistant sounds so sure?
+			Because confidence is not correlated with correctness, and — worse — <em>being wrong is reproducible</em>.
+		</p>
+		<p>
+			The best-studied case is package hallucination.
+			In a study across 16 models and 576,000 generated code samples, commercial models invented non-existent package names around 5% of the time, and open-source models around 22%.
+			The number that matters here is not the rate, though.  It is this one:
+		</p>
+		<blockquote>
+			<p>
+				Re-running the same prompt ten times, <strong>43% of hallucinated packages recurred every single time</strong>.
+			</p>
+		</blockquote>
+		<p>
+			So “I asked it again and it said the same thing” is <em>not</em> verification.
+			A wrong answer is often a <em>stable</em> wrong answer.
+			The only verification is the code, the command output, and the git history.
+		</p>
+		<p>
+			The same principle applies to work, not just facts.
+			As Anthropic's own Claude Code guidance puts it:
+		</p>
+		<blockquote>
+			<p>
+				“Claude stops when the work looks done.  If it has nothing to run that tells it whether the work actually <em>is</em> done, ‘looks done’ is all it has to go on.”
+			</p>
+		</blockquote>
+		<p>
+			And therefore:
+		</p>
+		<blockquote>
+			<p>
+				“ask Claude for <strong>evidence</strong>: the command it ran and its output […].  ‘All tests pass’ on its own tells you very little.”
+			</p>
+		</blockquote>
+	</section>
+	<section>
+		<h1>Overview</h1>
+		<p>
+			Onboarding with a coding assistant is 7 steps:
+		</p>
+		<ol>
+			<li><strong>Survey the territory yourself</strong> — with <code>git</code> and <code>wc</code>, before you open the assistant at all.</li>
+			<li><strong>Ask for a map, not a summary</strong> — file paths you can click, not prose you cannot check.</li>
+			<li><strong>Trace one real path</strong> — end to end, from entry point to effect.</li>
+			<li><strong>Do archaeology</strong> — recover the <em>why</em> from the git history.</li>
+			<li><strong>Write the notes down</strong> — into <code>AGENTS.md</code>, for the assistant.</li>
+			<li><strong>Write the articles</strong> — for the humans, including future you.</li>
+			<li><strong>Prove it</strong> — make a small, safe, verified change.</li>
+		</ol>
+		<figure>
+			<pre>
+       ┌──────────────────────────────────────────┐
+       │  1. Survey    (you, git, no assistant)   │
+       └────────────────────┬─────────────────────┘
+                            ▼
+       ┌──────────────────────────────────────────┐
+       │  2. Map       (assistant, cited)         │ ◄──┐
+       └────────────────────┬─────────────────────┘    │
+                            ▼                          │
+       ┌──────────────────────────────────────────┐    │
+       │  3. Trace     (one path, end to end)     │    │ you will
+       └────────────────────┬─────────────────────┘    │ loop back
+                            ▼                          │ here a lot
+       ┌──────────────────────────────────────────┐    │
+       │  4. Archaeology  (git log --follow, -S)  │ ───┘
+       └────────────────────┬─────────────────────┘
+                            ▼
+       ┌──────────────────────────────────────────┐
+       │  5. AGENTS.md    (notes for the machine) │
+       └────────────────────┬─────────────────────┘
+                            ▼
+       ┌──────────────────────────────────────────┐
+       │  6. Articles     (notes for the humans)  │
+       └────────────────────┬─────────────────────┘
+                            ▼
+       ┌──────────────────────────────────────────┐
+       │  7. A small change, with evidence        │
+       └──────────────────────────────────────────┘
+			</pre>
+		</figure>
+		<p>
+			Steps 2, 3 and 4 are a loop, not a line.
+			You will trace a path, hit something inexplicable, do archaeology on it, and come back with a better map.
+		</p>
+	</section>
+	<section>
+		<h1>Step 1: Survey the Territory Yourself</h1>
+		<p>
+			Do this one <em>without</em> the assistant.
+			It takes five minutes, it is all exact, and it gives you the numbers you will use to catch the assistant when it is being vague.
+		</p>
+		<p>
+			<strong>How old is it, and who built it?</strong>
+		</p>
+		<figure>
+			<pre>
+$ git log --reverse --format='%h %ad %an %s' --date=short | head -1
+bfe935b5a 2013-12-15 Jakob Borg REBASE!
+
+$ git rev-list --count HEAD
+8237
+
+$ git log --format='%an' | sort -u | wc -l
+     408
+			</pre>
+		</figure>
+		<p>
+			<strong>How big is it?</strong>
+		</p>
+		<figure>
+			<pre>
+$ git ls-files | wc -l
+     945
+
+$ git ls-files | sed 's/.*\.//' | sort | uniq -c | sort -rn | head -6
+ 548 go
+  58 json
+  38 html
+  37 js
+  28 md
+  25 xml
+			</pre>
+		</figure>
+		<p>
+			So: it is a Go program, with a web <abbr title="user interface">UI</abbr> bolted on, and some documentation.
+			That one command has already told you more about the <em>shape</em> of the project than a paragraph of prose would.
+		</p>
+		<p>
+			<strong>Is it alive, and what is its life story?</strong>
+		</p>
+		<figure>
+			<pre>
+$ git log --format=%ad --date=format:%Y | sort | uniq -c
+  60 2013      446 2017      433 2021      406 2025
+1648 2014      465 2018      288 2022      234 2026
+1695 2015      463 2019      338 2023
+ 763 2016      740 2020      258 2024
+			</pre>
+		</figure>
+		<p>
+			That curve is a <em>story</em>.
+			Two frantic years of construction (2014–2015), then a settling into maintenance, then a bump in 2025.
+			The bump is a clue — something big happened in 2025, and you should find out what.  (You will, in Step 4.)
+		</p>
+		<p>
+			<strong>Who do I ask?</strong>
+		</p>
+		<figure>
+			<pre>
+$ git shortlog -sn --no-merges HEAD | head -5
+  4179	Jakob Borg
+   891	Simon Frei
+   634	Audrius Butkevicius
+   238	Syncthing Release Automation
+   112	Jesse Lucas
+			</pre>
+		</figure>
+		<p>
+			<strong>Where is the gravity?</strong>
+			The files that change most often are, almost always, the files that matter most — and the files most likely to hurt you:
+		</p>
+		<figure>
+			<pre>
+$ git log --format=format: --name-only --no-merges -- '*.go' \
+    | grep -v '^$' | sort | uniq -c | sort -rn | head -10
+ 574 cmd/syncthing/main.go
+ 501 lib/model/model.go
+ 312 cmd/syncthing/gui.go
+ 284 lib/model/model_test.go
+ 251 build.go
+ 205 internal/auto/gui.files.go
+ 193 lib/model/folder_sendrecv.go
+ 182 auto/gui.files.go
+ 164 lib/config/config.go
+ 152 lib/model/folder.go
+			</pre>
+		</figure>
+		<p>
+			Two things to notice.
+		</p>
+		<p>
+			First: <code>lib/model/</code> is the heart of this program.
+			Four of the top ten files live there.
+			Whatever Syncthing <em>is</em>, it is mostly in <code>lib/model/</code>.
+		</p>
+		<p>
+			Second — and this is a <em>free</em> piece of archaeology — some of those paths do not exist any more.
+			There is both <code>internal/auto/gui.files.go</code> and <code>auto/gui.files.go</code>.
+			That means the project has been <strong>restructured</strong>, and the hotspot list is showing you the ghosts.
+			File that away; it becomes important in Step 4.
+		</p>
+		<p>
+			<strong>How do I build and test it?</strong>
+			Look for the project's own answer before asking anyone, human or machine:
+		</p>
+		<figure>
+			<pre>
+$ head -3 go.mod
+module github.com/syncthing/syncthing
+
+go 1.26.2
+
+$ ls | grep -i -E 'makefile|build|contributing'
+build.go
+build.ps1
+build.sh
+CONTRIBUTING.md
+Dockerfile.builder
+			</pre>
+		</figure>
+		<p>
+			Now — and only now — open the assistant.
+		</p>
+	</section>
+	<section>
+		<h1>Step 2: Ask for a Map, Not a Summary</h1>
+		<p>
+			The instinct is to type “explain this codebase”.
+			Resist it.
+			You will get 600 words of confident prose with nothing in it you can check, and you will feel like you learned something.
+		</p>
+		<p>
+			Ask for a <strong>map</strong> instead: a structure of <em>claims attached to paths</em>.
+			A map is useful because it is <em>falsifiable</em>.
+		</p>
+		<p>
+			A good first prompt:
+		</p>
+		<figure>
+			<pre>
+This is a codebase I have never seen. Do not summarize it yet.
+
+Produce a MAP:
+  - the binaries this repo builds, and the file containing each main()
+  - the top 10 packages by importance, each with: path, one line
+    on what it does, and the single file I should read first
+  - the data types that the rest of the code is organized around
+  - the external systems it talks to (network, disk, database)
+  - anything that looks dead, vendored, or generated
+
+Every line must carry a file path. If you are unsure about a
+line, mark it UNSURE rather than guessing.
+			</pre>
+		</figure>
+		<p>
+			Three things are doing work in that prompt.
+		</p>
+		<dl>
+			<dt>“Do not summarize it yet”</dt>
+			<dd>
+				<p>
+					Stops the model from doing the cheap thing (fluent prose) and forces the expensive thing (reading files).
+				</p>
+			</dd>
+
+			<dt>“Every line must carry a file path”</dt>
+			<dd>
+				<p>
+					Makes the answer checkable, and — because the model knows it will have to produce a path — pushes it toward actually looking.
+				</p>
+			</dd>
+
+			<dt>“mark it UNSURE rather than guessing”</dt>
+			<dd>
+				<p>
+					Gives the model a way to be uncertain.
+					Without an explicit escape hatch, the most likely next token after a question is an answer, whether or not one is warranted.
+				</p>
+			</dd>
+		</dl>
+		<p>
+			Then <strong>check the map against Step 1</strong>.
+			You already know <code>lib/model/</code> is the hotspot.
+			If the map does not put <code>lib/model/</code> near the top, one of you is wrong, and it is worth finding out which before you go any further.
+		</p>
+		<p>
+			Follow up by narrowing, not broadening.  Good follow-ups:
+		</p>
+		<ul>
+			<li>“What is the <em>vocabulary</em> of this project?  Give me a glossary of the domain terms that appear in identifiers — <code>folder</code>, <code>device</code>, <code>block</code>, <code>index</code> — with the file where each type is defined.”</li>
+			<li>“Which of these packages could I delete without the program noticing?  Cite the evidence.”</li>
+			<li>“Rank the top 10 packages by how dangerous it would be for a newcomer to change them, and say why.”</li>
+		</ul>
+		<p>
+			That glossary question is worth more than it looks.
+			The single biggest barrier to reading unfamiliar code is not the logic — it is that every identifier is a word whose local meaning you do not know.
+			The documented advice for exploring a codebase this way is to “[u]se domain language from the project”, and you cannot do that until you have the domain language.
+		</p>
+		<p>
+			<strong>On delegating the search.</strong>
+			If your assistant supports sub-agents, use them for the wide, messy exploration.
+			The point is not speed, it is context hygiene: “Exploring a large codebase fills your context with file reads.  Delegate the exploration so only the findings come back.”
+			A sub-agent “might explore extensively, using tens of thousands of tokens or more, but returns only a condensed, distilled summary of its work (often 1,000-2,000 tokens)”.
+		</p>
+		<p>
+			One caveat, from the same source, worth keeping in mind: a sub-agent is “the same model (or a smaller one) on the same task… but not a smarter answer”.
+			Delegation buys you a clean context window.  It does not buy you correctness.
+		</p>
+	</section>
+	<section>
+		<h1>Step 3: Trace One Real Path, End to End</h1>
+		<p>
+			A map tells you what exists.  It does not tell you how the thing <em>works</em>.
+			For that, pick one real thing the program does and follow it all the way through.
+		</p>
+		<p>
+			This is the single highest-value hour of onboarding, and it is the thing an assistant is genuinely, dramatically better at than you are — because tracing a call path is mostly <code>grep</code>, and the assistant does not get bored.
+		</p>
+		<p>
+			Pick a path that <em>crosses the whole system</em>.
+			For Syncthing, “a file changed on disk — what happens?” crosses the filesystem watcher, the scanner, the database, the protocol, and the network.  That is the one.
+		</p>
+		<figure>
+			<pre>
+Trace exactly one path end to end: a user modifies a file inside a
+synced folder, and that change eventually reaches a connected peer.
+
+Give it to me as a numbered sequence of hops. Each hop must be:
+
+    N. file.go:LINE  Func()  — one sentence on what happens here
+
+Rules:
+  - Start at the point the change is first noticed, not at main().
+  - Follow the actual code. If control crosses a channel, a
+    goroutine, or an interface, say so and say where it resumes.
+  - Where you cannot determine the next hop, stop and say
+    "LOST THE TRAIL HERE" rather than inventing a plausible one.
+			</pre>
+		</figure>
+		<p>
+			The “LOST THE TRAIL HERE” instruction is the important one.
+			Call paths in a mature codebase go through interfaces, channels, and event buses, and at those points a model will cheerfully guess the next hop because a plausible next hop is easy to generate.
+			Giving it a licensed way to stop turns a silent fabrication into a useful signal — and “the trail goes cold at this interface” is itself a thing worth knowing about the architecture.
+		</p>
+		<p>
+			Then <strong>verify the trace</strong>, which is easy because every hop is a <code>file:line</code>:
+		</p>
+		<figure>
+			<pre>
+$ sed -n '410,430p' lib/model/model.go
+			</pre>
+		</figure>
+		<p>
+			Pick the two or three hops that sound most surprising and read them yourself.
+			If they hold, the trace is probably sound.  If one is fiction, discard the whole trace and start again with a narrower question — do not try to patch it.
+		</p>
+		<p>
+			A useful follow-up, once you have a trace you believe:
+		</p>
+		<figure>
+			<pre>
+Now re-walk that same path and tell me only the places where it
+can fail: errors swallowed, errors logged-and-continued, retries,
+timeouts, and partial states. Cite file:line for each.
+			</pre>
+		</figure>
+		<p>
+			The happy path teaches you what the code <em>wants</em> to do.
+			The error paths teach you what it has actually <em>had to survive</em> — which is much closer to what the code really is.
+		</p>
+	</section>
+	<section>
+		<h1>Step 4: Archaeology — Recover the <em>Why</em></h1>
+		<p>
+			Here is the thing to internalize about onboarding to a legacy codebase:
+		</p>
+		<blockquote>
+			<p>
+				The code tells you <strong>what</strong>.  Only the history tells you <strong>why</strong>.
+			</p>
+		</blockquote>
+		<p>
+			And <em>why</em> is the whole problem.
+			Anybody can read what a function does.
+			What stops you from changing it safely is not knowing which parts are deliberate and which are accidental — which weird conditional is protecting a customer, and which is a fossil nobody dared delete.
+		</p>
+		<p>
+			An assistant reading only the current checkout cannot tell you this.
+			It is not a limitation of the model; the information is <em>not in the files</em>.
+			But it <em>is</em> in <code>.git</code> — and running git commands and reading hundreds of commit messages is exactly the kind of tedious work an assistant is good at.
+		</p>
+		<p>
+			There are three tools.  Learn all three.
+		</p>
+		<section>
+			<h1>Tool 1: <code>git log --follow</code> — why is this file called that?</h1>
+			<p>
+				Remember the ghost paths from Step 1?
+				Let us chase one.  Here is <code>lib/model/folder_sendrecv.go</code>, one of the busiest files in the project:
+			</p>
+			<figure>
+				<pre>
+$ git log --follow --diff-filter=R --name-status \
+      --format='%ad %h %s' --date=short -- lib/model/folder_sendrecv.go
+
+2018-05-11 9e696a154 lib/model: Rename {ro,rw}folder.go
+R100    lib/model/rwfolder.go      lib/model/folder_sendrecv.go
+
+2015-08-06 7705a6c1f mv internal lib
+R098    internal/model/rwfolder.go lib/model/rwfolder.go
+
+2015-03-16 1c3158099 Rename files to match type names
+R100    internal/model/puller.go   internal/model/rwfolder.go
+
+2014-09-22 14817e31f Move top level packages to internal.
+R098    model/puller.go            internal/model/puller.go
+
+2014-05-15 3e34fc66e Refactor model into separate package
+R092    cmd/syncthing/puller.go    model/puller.go
+				</pre>
+			</figure>
+			<p>
+				Five renames over four years:
+			</p>
+			<figure>
+				<pre>
+cmd/syncthing/puller.go          2014-05  "it's part of main"
+        │
+        ▼
+model/puller.go                  2014-05  "model is its own package"
+        │
+        ▼
+internal/model/puller.go         2014-09  "nothing outside should import this"
+        │
+        ▼
+internal/model/rwfolder.go       2015-03  "name files after their types"
+        │
+        ▼
+lib/model/rwfolder.go            2015-08  "actually, let people import it"
+        │
+        ▼
+lib/model/folder_sendrecv.go     2018-05  "ro/rw was a bad name"
+				</pre>
+			</figure>
+			<p>
+				Look what you just learned from one command.
+			</p>
+			<p>
+				The file is named <code>folder_sendrecv.go</code>, but for its first four years it was <strong>“the puller”</strong> — and that is why the code and the comments inside it still talk about <em>pullers</em>, and why a config field called <code>pullers</code> turns up in Step 4's next example.
+				You also learned the project's whole structural history: it tried <code>internal/</code> and <em>reversed the decision</em> ten months later.
+				That is a real architectural opinion — “this library is meant to be importable” — that is written down nowhere except here.
+			</p>
+			<p>
+				This is also precisely the question an assistant will answer <em>wrongly and confidently</em> if you let it work from <code>HEAD</code> alone.
+				Ask “why is this file called <code>folder_sendrecv.go</code>?” and a model will happily reason from the name: “because it handles send and receive folder types”.
+				Plausible.  Incomplete.  The actual answer is historical.
+			</p>
+			<p>
+				So give the assistant the history:
+			</p>
+			<figure>
+				<pre>
+Run `git log --follow --diff-filter=R --name-status` on each of the
+10 hotspot files. For any file that has been renamed or moved, tell
+me the original name, the commit that changed it, and what the
+commit message says the reason was.
+
+Then tell me which identifiers in the CURRENT code still use the
+OLD vocabulary.
+				</pre>
+			</figure>
+			<p>
+				That last sentence is the money question.
+				Stale vocabulary is the single most reliable source of confusion in an old codebase, and this finds it mechanically.
+			</p>
+		</section>
+		<section>
+			<h1>Tool 2: <code>git log -S</code> — the pickaxe</h1>
+			<p>
+				<code>git log -S<var>STRING</var></code> finds the commits where the number of occurrences of <code><var>STRING</var></code> changed.
+				In other words: <em>when did this thing come into the world, and when did it leave</em>.
+			</p>
+			<p>
+				It is the right tool for the most common onboarding question of all: <strong>“why is this number here?”</strong>
+			</p>
+			<p>
+				Syncthing migrates old config files forward.  In <code>lib/config/migrations.go</code>:
+			</p>
+			<figure>
+				<pre><code>
+func migrateToConfigV27(cfg *Configuration) {
+	for i := range cfg.Folders {
+		f := &amp;cfg.Folders[i]
+		if f.DeprecatedPullers != 0 {
+			f.PullerMaxPendingKiB = 128 * f.DeprecatedPullers
+			f.DeprecatedPullers = 0
+		}
+	}
+}
+				</code></pre>
+			</figure>
+			<p>
+				Why 128?
+				Nothing in the file says.
+				An assistant asked to explain this line, with only the file in front of it, will produce something fluent about “a reasonable default buffer size” — which is a guess wearing the clothes of an answer.
+			</p>
+			<p>
+				The pickaxe knows:
+			</p>
+			<figure>
+				<pre>
+$ git log -S'DeprecatedPullers' --format='%h %ad %an %s' --date=short
+77970d511 2024-12-01 Jakob Borg          refactor: use modern Protobuf encoder (#9817)
+e02717544 2020-10-02 Audrius Butkevicius all: Move remaining protos to use the vanity plugin (#7009)
+d507d932b 2020-08-25 Audrius Butkevicius all: Use protobuf to generate config structs (#6900)
+5ce5b2c94 2019-05-29 Jakob Borg          lib/config: Refactor migrations a bit (#5750)
+42cc64e2e 2018-02-25 Jakob Borg          lib/config, lib/model: Auto adjust pullers based
+                                         on desired amount of pending data (#4748)
+				</pre>
+			</figure>
+			<p>
+				The oldest commit is the origin.  Read it:
+			</p>
+			<figure>
+				<pre>
+$ git show 42cc64e2e --format='%s%n%n%b' --stat | head -8
+lib/config, lib/model: Auto adjust pullers based on desired amount of pending data (#4748)
+
+This makes the number of pullers vary with the desired amount of
+outstanding requests instead of being a fixed number.
+				</pre>
+			</figure>
+			<p>
+				There it is.
+				In 2018 the setting stopped being “<em>how many worker goroutines</em>” and became “<em>how much outstanding data</em>”.
+				The <code>128</code> is the conversion factor between the two units — KiB per old puller — so that people upgrading from an old config got roughly the behaviour they had before.
+			</p>
+			<p>
+				You cannot get that from the code.  You get it in one command from the history.
+			</p>
+			<p>
+				A second example, because this technique is the heart of the article.
+				In <code>lib/protocol/encryption.go</code>:
+			</p>
+			<figure>
+				<pre><code>
+realHash, err := decryptDeterministic(req.Hash, fileKey, additional[:])
+if err != nil {
+	// "Legacy", no offset additional data?
+	realHash, err = decryptDeterministic(req.Hash, fileKey, nil)
+}
+				</code></pre>
+			</figure>
+			<p>
+				A comment, in scare quotes, ending in a question mark.
+				This is the sort of thing that makes a newcomer quietly panic.
+			</p>
+			<figure>
+				<pre>
+$ git log -S'"Legacy", no offset additional data' \
+      --format='%h %ad %an %s' --date=short -- lib/protocol/encryption.go
+3b7a57d10 2021-02-02 Jakob Borg lib/protocol: Hide repeated data blocks in a given file (#7319)
+				</pre>
+			</figure>
+			<p>
+				One commit.
+				The fallback exists because, before February 2021, block hashes were encrypted <em>without</em> the offset mixed in — and peers running the older version are still out there sending them.
+				It is not confusion; it is wire compatibility.  It must not be deleted.
+			</p>
+			<p>
+				That is the difference between “scary code” and “load-bearing code”, and it took one command to establish.
+			</p>
+			<p>
+				So, set the assistant loose on it:
+			</p>
+			<figure>
+				<pre>
+Find every magic number, every `// Deprecated` marker, and every
+comment containing "legacy", "historical", "backwards compat",
+"HACK", or "XXX" in lib/ and internal/.
+
+For each one, run `git log -S` on the surrounding identifier to
+find the commit that introduced it, and report:
+
+    file:line | what it does | commit | what the commit message
+                                        says the reason was
+
+If the commit message does not explain it, say NO EXPLANATION
+FOUND. Do not infer a reason from the code.
+				</pre>
+			</figure>
+			<p>
+				That “do not infer a reason from the code” clause is doing a lot of work.
+				Without it you will get a beautifully formatted table in which the verified history and the model's guesses are indistinguishable — which is worse than no table at all.
+			</p>
+			<p>
+				For reference, in Syncthing that sweep has plenty to chew on: <code>Deprecated</code> appears in 28 files, <code>legacy</code> in 15, <code>TODO</code> in 17, <code>XXX</code> in 5, <code>HACK</code> in 3.
+			</p>
+		</section>
+		<section>
+			<h1>Tool 3: <code>git log</code> on a path — what happened in 2025?</h1>
+			<p>
+				Back to the loose end from Step 1: the commit count jumped in 2025.  Why?
+			</p>
+			<figure>
+				<pre>
+$ git log -i --grep='sqlite' --format='%h %ad %s' --date=short | tail -3
+0bcc31d05 2025-04-02 chore(db): increase journal limit to 64MiB (#10022)
+025905fcd 2025-03-29 chore: switch database engine to sqlite (fixes #9954) (#9965)
+7762e39fb 2025-03-27 chore(syncthing): use file lock on certificate (#10003)
+
+$ git show 025905fcd --format='%ad %an%n%s%n%n%b' --date=short | head -8
+2025-03-29 Jakob Borg
+chore: switch database engine to sqlite (fixes #9954) (#9965)
+
+Switch the database from LevelDB to SQLite, for greater stability and
+simpler code.
+				</pre>
+			</figure>
+			<p>
+				<em>They replaced the database engine.</em>
+			</p>
+			<p>
+				And now the shape of the repository makes sense.
+				That commit moved <code>lib/db</code> to <code>internal/db</code>, and created a new package:
+			</p>
+			<figure>
+				<pre>
+$ ls internal/db/olddb/
+backend  keyer.go  lowlevel.go  set.go  smallindex.go  transactions.go
+				</pre>
+			</figure>
+			<p>
+				A package literally named <strong><code>olddb</code></strong>, whose only reason to exist is reading the retired LevelDB format so that existing users' data survives the upgrade.
+				Elsewhere, <code>lib/locations/locations.go</code> still carries:
+			</p>
+			<figure>
+				<pre><code>
+LegacyDatabase LocationEnum = "legacyDatabase"
+				</code></pre>
+			</figure>
+			<p>
+				This is the single most important thing to know about this codebase <em>right now</em>, and here is the point of the whole section:
+			</p>
+			<blockquote>
+				<p>
+					A model trained before March 2025 “knows” that Syncthing uses LevelDB.
+					It will tell you so, fluently, with no hedging.
+					It would have been right for eleven years.  It is wrong today.
+				</p>
+			</blockquote>
+			<p>
+				This is the failure mode that will actually bite you, and it is why Step 5 exists.
+			</p>
+		</section>
+	</section>
+	<section>
+		<h1>Step 5: Write It Down for the Machine — <code>AGENTS.md</code></h1>
+		<p>
+			You have now spent hours learning things.
+			If you stop here, every one of them evaporates when the session ends — and the <em>next</em> session starts by confidently telling you about LevelDB again.
+		</p>
+		<p>
+			The fix is a file in the repository that the assistant reads at the start of every session.
+			The emerging convention for this is <strong><code>AGENTS.md</code></strong>:
+		</p>
+		<blockquote>
+			<p>
+				“A simple, open format for guiding coding agents, used by over 60k open-source projects.”
+			</p>
+			<p>
+				“Think of <code>AGENTS.md</code> as a <strong>README for agents</strong>: a dedicated, predictable place to provide the context and instructions to help <abbr title="artificial intelligence">AI</abbr> coding agents work on your project.”
+			</p>
+		</blockquote>
+		<p>
+			There is no schema to learn:
+		</p>
+		<blockquote>
+			<p>
+				“No.  <code>AGENTS.md</code> is just standard Markdown.  Use any headings you like; the agent simply parses the text you provide.”
+			</p>
+		</blockquote>
+		<p>
+			It is deliberately <em>not</em> the README, because the two have different audiences:
+		</p>
+		<blockquote>
+			<p>
+				“<code>README.md</code> files are for humans: quick starts, project descriptions, and contribution guidelines.”
+				<code>AGENTS.md</code> “complements this by containing the extra, sometimes detailed context coding agents need: build steps, tests, and conventions that might clutter a README or aren't relevant to human contributors.”
+			</p>
+		</blockquote>
+		<p>
+			In a large repository you can put one in each subtree — “[a]gents automatically read the nearest file in the directory tree, so the closest one takes precedence”, and if two disagree, “[t]he closest <code>AGENTS.md</code> to the edited file wins; explicit user chat prompts override everything”.
+			(The site notes that OpenAI's own main repository has 88 of them.)
+		</p>
+		<p>
+			<strong>The onboarding-specific advice</strong>, which is the part the official guidance does not spell out:
+		</p>
+		<blockquote>
+			<p>
+				Write down what <em>surprised you</em>.
+			</p>
+		</blockquote>
+		<p>
+			Not what the code says — the assistant can read the code.
+			Write down the things that are true but <em>unguessable</em>: the reversed decisions, the stale vocabulary, the load-bearing weirdness, and above all the things a model will otherwise get wrong from memory.
+			The documented rule of thumb says the same thing: “[o]nly write down what Claude can't find by reading the repo, or what it would otherwise spend time rediscovering every session”, and “[a]nything you've had to correct twice already”.
+		</p>
+		<p>
+			So, for Syncthing, the onboarding harvest looks like this:
+		</p>
+		<figure>
+			<pre>
+# AGENTS.md
+
+## What this is
+
+Syncthing: continuous file synchronization. Go. ~121k lines, 548 files.
+Entry point for the main binary: cmd/syncthing/main.go.
+The heart of the program is lib/model/ — four of the ten most-changed
+files in the repo live there.
+
+## Facts that are newer than your training data
+
+- **The database is SQLite, not LevelDB.** Changed 2025-03-29 in
+  025905fcd. If you find yourself writing about LevelDB, you are
+  working from memory, not from this repo. Stop and re-read
+  internal/db/.
+- internal/db/olddb/ exists ONLY to read the retired LevelDB format
+  during upgrade. Do not "modernize" it. Do not delete it.
+
+## Vocabulary that lies
+
+- lib/model/folder_sendrecv.go was called "the puller" from 2014 to
+  2018 (cmd/syncthing/puller.go → model/puller.go →
+  internal/model/puller.go → internal/model/rwfolder.go →
+  lib/model/rwfolder.go → lib/model/folder_sendrecv.go).
+  Identifiers and comments still say "puller". Same thing.
+- The project moved packages INTO internal/ in 2014 (14817e31f) and
+  back OUT to lib/ in 2015 (7705a6c1f). Paths in old commits, old
+  issues, and old blog posts will not resolve.
+
+## Do not delete
+
+- lib/protocol/encryption.go: the `// "Legacy", no offset additional
+  data?` fallback is WIRE COMPATIBILITY with peers older than
+  3b7a57d10 (2021-02-02). It is not confusion. It is load-bearing.
+- lib/config/migrations.go: every migrateToConfigVNN function is a
+  one-way upgrade for a config format that users still have on disk.
+  `128 * DeprecatedPullers` (v27) is a unit conversion from
+  "number of workers" to "KiB of outstanding data" — see 42cc64e2e.
+
+## Build and test
+
+- Go 1.26.2 (go.mod). Build driver is build.go:
+  `go run build.go build` / `go run build.go test`
+- Plain `go test ./lib/...` works for single packages.
+- CONTRIBUTING.md requires: builds, tests pass, `go fmt` clean,
+  commits based on a recent main.
+
+## House rules for you
+
+- Cite file:line for every claim about this codebase.
+- If it is not in the repo, say "not found in the repo". Do not
+  answer from general knowledge about Syncthing.
+- Before explaining why any constant or odd-looking branch exists,
+  run `git log -S` on it. The history has the reason; the file does not.
+			</pre>
+		</figure>
+		<p>
+			Notice how much of that is <em>negative</em> knowledge — “do not delete this”, “this name is a lie”, “you think you know this and you are out of date”.
+			That is characteristic of legacy work, and it is exactly the knowledge that is nowhere in the source.
+		</p>
+		<p>
+			<strong>If you are using Claude Code</strong>, the equivalent file is <code>CLAUDE.md</code> — “markdown files that give Claude persistent instructions for a project… Claude reads them at the start of every session”, loaded “from your current working directory and every directory above it”.
+			The two conventions interoperate: “Claude can also read a repository's <code>AGENTS.md</code> files in place of <code>CLAUDE.md</code>”, though “[b]y default, Claude reads <code>AGENTS.md</code> only when you have no <code>CLAUDE.md</code> in your working directory or above it”.
+			You can import one from the other with a line reading <code>@AGENTS.md</code> inside <code>CLAUDE.md</code>, or symlink them.
+		</p>
+		<p>
+			Claude Code will also draft the file for you — <code>/init</code> “analyzes your codebase and creates a file with build commands, test instructions, and project conventions it discovers”.
+			That is a good <em>starting point</em> and a poor <em>ending point</em>: <code>/init</code> can only write down what is visible in the current checkout, which is precisely the knowledge you did not need help with.
+			The valuable half of the file is the half that came out of Step 4.
+		</p>
+		<p>
+			Two pieces of discipline:
+		</p>
+		<ul>
+			<li>
+				<strong>Keep it short.</strong>
+				The guidance suggests “under 200 lines”.
+				This file is paid for out of the attention budget from the start of this article, in <em>every single session</em>, forever.  A bloated instruction file makes the assistant worse, not better.
+			</li>
+			<li>
+				<strong>Treat it as living documentation.</strong>
+				Add a line whenever you correct the assistant about this codebase twice.
+				Delete lines that have gone stale — a wrong <code>AGENTS.md</code> is worse than no <code>AGENTS.md</code>, because it is trusted.
+			</li>
+		</ul>
+	</section>
+	<section>
+		<h1>Step 6: Write It Down for the Humans — The Onboarding Articles</h1>
+		<p>
+			<code>AGENTS.md</code> is terse, negative, and written for a machine that can already read the code.
+			It is a bad way to teach a person.
+		</p>
+		<p>
+			So write the other artifact too: a small set of <strong>articles</strong> — real prose, with diagrams — that explain this codebase to a human being.
+			The next person to join the project, and you in six months, who will have forgotten all of this.
+		</p>
+		<p>
+			This is one of the best uses of a coding assistant there is, because the hard part of writing such an article is not the prose — it is the <em>fact-gathering</em>, and you have just done it all.
+		</p>
+		<p>
+			A set that works well:
+		</p>
+		<dl>
+			<dt>1. <em>The Tour</em> — “what is this program, in 1,000 words”</dt>
+			<dd>
+				<p>
+					What problem it solves, the five concepts you must know (for Syncthing: device, folder, file, block, index), the binaries it builds, and a map of the packages.
+					Written for someone who has never seen the repository.
+				</p>
+			</dd>
+
+			<dt>2. <em>The Trace</em> — “follow one thing all the way through”</dt>
+			<dd>
+				<p>
+					Step 3's trace, cleaned up into narrative, with a diagram.
+					This is the article that makes the architecture <em>click</em>, because it is concrete.
+				</p>
+			</dd>
+
+			<dt>3. <em>The Scar Tissue</em> — “why the weird parts are weird”</dt>
+			<dd>
+				<p>
+					Step 4's archaeology, written up as short stories.
+					The puller rename.  The <code>internal/</code> reversal.  The LevelDB-to-SQLite migration and why <code>olddb/</code> must survive.  The encryption fallback and which peers depend on it.
+				</p>
+				<p>
+					This is the most valuable article of the three and the one nobody ever writes, because without an assistant the research is a week of work.
+				</p>
+			</dd>
+
+			<dt>4. <em>The Glossary</em></dt>
+			<dd>
+				<p>
+					Every domain term, what it means <em>in this project</em>, where its type is defined, and — critically — the terms that mean something different than you would expect.
+				</p>
+			</dd>
+		</dl>
+		<p>
+			The prompt pattern that works:
+		</p>
+		<figure>
+			<pre>
+Write "The Scar Tissue" — an article for a developer who is new to
+this codebase, explaining the parts that look wrong but are not.
+
+Use ONLY the findings in our conversation and in AGENTS.md. Every
+claim needs either a file:line or a commit hash.
+
+Audience: a competent Go developer who has never seen this repo.
+Tone: explain, do not impress. Short sentences.
+
+For anything you believe should be in this article but that we have
+not actually verified, do not write it — list it at the end under
+"STILL TO RESEARCH".
+			</pre>
+		</figure>
+		<p>
+			That last instruction converts the model's urge to fill gaps — the thing that produces hallucinations — into a to-do list.  Which is useful.
+		</p>
+		<p>
+			<strong>Then edit it yourself.</strong>
+			This is not optional and it is not a formality.
+			You are putting your name on documentation that the next person will <em>trust</em>, about a codebase you learned last week, written by a system that cannot tell the difference between knowing and guessing.
+			Read every line.  Check the citations.  Cut the paragraphs that sound good and say nothing — there will be some.
+		</p>
+		<p>
+			A good test before you commit it: for every claim in the article, can you point at the command that proves it?
+			If not, it is not a finding.  It is a guess that survived editing.
+		</p>
+	</section>
+	<section>
+		<h1>Step 7: Prove It — Make a Small Change</h1>
+		<p>
+			You do not understand a codebase because you read it.
+			You understand it when you can change it and know you were right.
+		</p>
+		<p>
+			So finish onboarding by making a change that is <em>small</em>, <em>real</em>, and <em>verifiable</em>.
+			Fix a typo in an error message.  Add a test for an untested branch you found in Step 3.  Clarify one comment that confused you.
+		</p>
+		<p>
+			First, establish that you can run the thing:
+		</p>
+		<figure>
+			<pre>
+$ go test ./lib/rand/ ./lib/ignore/
+ok  	github.com/syncthing/syncthing/lib/rand	0.531s
+ok  	github.com/syncthing/syncthing/lib/ignore	0.347s
+			</pre>
+		</figure>
+		<p>
+			If you cannot get a green test run on day one, <em>that</em> is your onboarding task, and it outranks everything else in this article.
+			A codebase you cannot test is a codebase you cannot safely learn in.
+		</p>
+		<p>
+			Then — especially if the area you want to change has no tests — reach for the oldest technique in the legacy-code literature: the <strong>characterization test</strong>.
+			Feathers' definition:
+		</p>
+		<blockquote>
+			<p>
+				“A test written to document the current behavior of a piece of software and preserve it as you change its code.”
+			</p>
+		</blockquote>
+		<p>
+			A characterization test does not assert that the code is <em>correct</em>.
+			It asserts that the code does <em>what it does today</em>.
+			That is the right goal when you do not yet know which behaviours are intentional — and it is an excellent task to hand to an assistant, because writing a test that pins down observed behaviour is mechanical:
+		</p>
+		<figure>
+			<pre>
+Write characterization tests for &lt;FUNCTION&gt; in &lt;FILE&gt;.
+
+Do not assert what the function SHOULD do. Assert what it DOES
+do today, including behaviour that looks like a bug. Cover the
+edge cases: empty input, nil, zero, maximum values, and every
+error branch you can reach.
+
+Run them. Show me the output. If any test fails, the test is
+wrong — fix the test, not the code.
+			</pre>
+		</figure>
+		<p>
+			“If any test fails, the test is wrong” is the whole point of the technique and worth stating explicitly, because the assistant's trained instinct is to make the code match the test.
+			Here you want the opposite: the code is the specification.
+		</p>
+		<p>
+			When those tests pass, you have a safety net under that function — and, more to the point, you have <em>proof</em> that your understanding of it matches reality.
+			That is the actual end of onboarding.
+		</p>
+		<p>
+			And whatever you do, demand evidence rather than assurances:
+		</p>
+		<blockquote>
+			<p>
+				“ask Claude for <strong>evidence</strong>: the command it ran and its output […].  ‘All tests pass’ on its own tells you very little.”
+			</p>
+		</blockquote>
+	</section>
+	<section>
+		<h1>Failure Modes to Watch For</h1>
+		<p>
+			Things that will go wrong, in rough order of how often they bite.
+		</p>
+		<dl>
+			<dt>Answering from memory instead of from the repository</dt>
+			<dd>
+				<p>
+					The big one, and the hardest to spot, because the answer is <em>fluent and was once true</em>.
+					The LevelDB/SQLite example above is the archetype.
+				</p>
+				<p>
+					<strong>Catch it:</strong> demand <code>file:line</code>, then check one.
+					A model answering from memory produces paths that are <em>plausible</em> rather than <em>real</em> — <code>lib/db/leveldb.go</code> looks exactly like a path that would exist.
+				</p>
+			</dd>
+
+			<dt>Describing the architecture it <em>wishes</em> you had</dt>
+			<dd>
+				<p>
+					Ask about a messy codebase and you will often get back a tidy layered architecture, because tidy layered architectures are what the training data is full of.
+					The model is pattern-completing, not reading.
+				</p>
+				<p>
+					<strong>Catch it:</strong> if the description has no mess in it, it is wrong.
+					Thirteen-year-old codebases are not clean.  Ask: “what in this codebase does <em>not</em> fit the pattern you just described?”
+				</p>
+			</dd>
+
+			<dt>Inventing the reason for something</dt>
+			<dd>
+				<p>
+					Asked <em>why</em>, a model will always produce a why.
+					It cannot easily distinguish “I found the reason” from “I constructed a reason that fits”.
+				</p>
+				<p>
+					<strong>Catch it:</strong> require a commit hash for every “why”.
+					No hash, no claim — the answer is “NO EXPLANATION FOUND”, which is a perfectly good answer.
+				</p>
+			</dd>
+
+			<dt>Confidently wrong, repeatedly, in the same way</dt>
+			<dd>
+				<p>
+					Asking again is not checking.
+					Recall the package-hallucination finding: 43% of hallucinated package names recurred on <em>every one</em> of ten re-runs.
+					Stability is not evidence.
+				</p>
+				<p>
+					<strong>Catch it:</strong> verify against the artifact — code, command output, git — never against another generation.
+				</p>
+			</dd>
+
+			<dt>Agreeing with you</dt>
+			<dd>
+				<p>
+					If you ask “so <code>X</code> calls <code>Y</code>, right?”, you have made agreement the cheapest response.
+					You will get it, whether or not <code>X</code> calls <code>Y</code>.
+				</p>
+				<p>
+					<strong>Catch it:</strong> ask open questions.  Not “does <code>X</code> call <code>Y</code>?” but “what calls <code>Y</code>?  List every caller with a <code>file:line</code>.”
+				</p>
+			</dd>
+
+			<dt>Drowning in its own reading</dt>
+			<dd>
+				<p>
+					A long exploration session fills the context with file contents, and the quality quietly degrades — context rot, exactly as advertised.
+					The symptom is subtle: the assistant starts contradicting things it established an hour ago.
+				</p>
+				<p>
+					<strong>Catch it:</strong> work in short sessions with one goal each.
+					Write findings to a file as you go, then clear the context and start fresh with the file.
+					The relevant advice is blunt: “<code>/clear</code> between unrelated tasks.  It costs nothing.”
+					This is the same principle as the “structured note-taking” strategy — “the agent regularly writes notes persisted to memory outside of the context window”.
+					<code>AGENTS.md</code> is that note file, and it is why Step 5 is a step and not an afterthought.
+				</p>
+			</dd>
+
+			<dt>Helpfully modernizing the load-bearing weirdness</dt>
+			<dd>
+				<p>
+					Give an assistant <code>internal/db/olddb/</code> and ask it to improve the code, and it may well offer to delete a package full of "obsolete" LevelDB handling.
+					That package is why existing users' data survives an upgrade.
+				</p>
+				<p>
+					<strong>Catch it:</strong> this is what the “Do not delete” section of <code>AGENTS.md</code> is for.
+					Until that section exists, do not let the assistant refactor anything you have not personally dated.
+				</p>
+			</dd>
+		</dl>
+	</section>
+	<section>
+		<h1>What the Assistant Is Actually For</h1>
+		<p>
+			Having spent most of this article on what to distrust, it is worth being clear about the upside, because it is large.
+		</p>
+		<p>
+			The assistant is extraordinarily good at:
+		</p>
+		<ul>
+			<li><strong>Breadth.</strong>  Reading 300 files to find the 4 that matter.  You cannot do this.  It can, in a minute.</li>
+			<li><strong>Tedium.</strong>  Running <code>git log -S</code> on 40 constants and reading every commit message that comes back.  A week of your life; minutes of its.</li>
+			<li><strong>Tracing.</strong>  Following a call path across 12 files without losing the thread or getting bored.</li>
+			<li><strong>Vocabulary.</strong>  Building the glossary that makes the code readable at all.</li>
+			<li><strong>First drafts.</strong>  Turning verified findings into prose a human can read.</li>
+			<li><strong>Asking it to quiz you.</strong>  “Ask me ten questions about <code>lib/model/</code> that I should be able to answer before I touch it” is a genuinely good use of ten minutes.</li>
+		</ul>
+		<p>
+			What it cannot do is <em>know that it is wrong</em>.
+			That remains your job, and it is the job the whole of this article is organized around.
+		</p>
+		<p>
+			Which is, in the end, what <strong>pair programming</strong> has always been: one of you drives, one of you checks.
+			The only new thing is that the one who checks is you, every time, without exception.
+		</p>
+	</section>
+	<section>
+		<h1>Summary</h1>
+		<p>
+			To <strong>onboard</strong> to a <strong>legacy codebase</strong> with an <abbr title="large language model">LLM</abbr> based <abbr title="artificial intelligence">AI</abbr> coding assistant:
+		</p>
+		<ol>
+			<li><strong>Survey it yourself first</strong> — <code>git rev-list --count</code>, <code>git shortlog -sn</code>, commits per year, and the hotspot list.  Five minutes, all exact, and it gives you the facts to catch the assistant with.</li>
+			<li><strong>Never paste the codebase in.</strong>  It will not fit, and if it fit it would not help — context rot is real and measured.  Point the assistant at the repository and let it search.</li>
+			<li><strong>Demand <code>file:line</code> on every claim</strong>, and spot-check two or three per answer.  Asking twice is not checking; wrong answers are stable.</li>
+			<li><strong>Ask for a map, not a summary.</strong>  Falsifiable structure beats fluent prose.  Give it permission to say UNSURE.</li>
+			<li><strong>Trace one real path end to end</strong>, and give it permission to say “LOST THE TRAIL HERE”.  Then re-walk it for the error paths.</li>
+			<li><strong>Do archaeology for the <em>why</em>.</strong>  <code>git log --follow</code> for renames, <code>git log -S</code> for magic numbers and strange comments, <code>git log --grep</code> for the big migrations.  The code has the what; only the history has the why.</li>
+			<li><strong>Write <code>AGENTS.md</code> for the machine</strong> — short, and mostly the things that are unguessable: reversed decisions, lying vocabulary, load-bearing weirdness, and facts newer than the model's training data.</li>
+			<li><strong>Write the articles for the humans</strong> — the Tour, the Trace, the Scar Tissue, the Glossary — from verified findings only.  Then edit them yourself.</li>
+			<li><strong>Prove it with a small change</strong>, backed by characterization tests that assert what the code <em>does</em>, not what it should do.  Ask for the command and its output, not for reassurance.</li>
+		</ol>
+	</section>
+	<section>
+		<h1>Sources</h1>
+		<ul>
+			<li><a href="https://github.com/syncthing/syncthing">Syncthing</a> — the codebase used for every example in this article.  All commands were run on 2026-12-01 against <code>76540b6d21c800b81bfd464459ee464b986a3bf3</code>.</li>
+			<li><a href="https://agents.md/"><code>AGENTS.md</code></a> — the open format for instructing coding agents, now stewarded by the <a href="https://aaif.io">Agentic AI Foundation</a> under the Linux Foundation.  Repository: <a href="https://github.com/agentsmd/agents.md"><code>agentsmd/agents.md</code></a>.</li>
+			<li><a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents">Effective context engineering for AI agents</a> — Anthropic, 2025-09-29.  Source of the “context rot”, “attention budget”, “smallest possible set of high-signal tokens”, just-in-time retrieval, compaction, note-taking, and sub-agent material.</li>
+			<li><a href="https://www.trychroma.com/research/context-rot">Context Rot: How Increasing Input Tokens Impacts LLM Performance</a> — Kelly Hong, Anton Troynikov, Jeff Huber; Chroma, 2025-07-14.  18 models; the distractor and haystack-coherence findings.</li>
+			<li><a href="https://arxiv.org/abs/2404.06654">RULER: What's the Real Context Size of Your Long-Context Language Models?</a> — Hsieh et al., COLM 2024.  Claimed versus usable context length.</li>
+			<li><a href="https://code.claude.com/docs/en/common-workflows">Claude Code: Common workflows</a> — “Understand new codebases”, finding relevant code, delegating research to subagents.</li>
+			<li><a href="https://code.claude.com/docs/en/memory">Claude Code: Memory</a> — <code>CLAUDE.md</code>, its load order, <code>/init</code>, and <code>AGENTS.md</code> interoperation.</li>
+			<li><a href="https://code.claude.com/docs/en/best-practices">Claude Code: Best practices</a> — “looks done”, asking for evidence, keeping the instruction file short.</li>
+			<li><a href="https://www.usenix.org/conference/usenixsecurity25">Spracklen et al., USENIX Security 2025</a> — package hallucination across 16 models and 576,000 samples; the 43% repeatability figure.  Summarized at <a href="https://socket.dev/blog/slopsquatting-how-ai-hallucinations-are-fueling-a-new-class-of-supply-chain-attacks">socket.dev</a>.</li>
+			<li>Michael Feathers, <em>Working Effectively with Legacy Code</em> (2004) — “code without tests”, characterization tests, seams.  See also <a href="https://martinfowler.com/bliki/LegacySeam.html">Martin Fowler on legacy seams</a>.</li>
+			<li><a href="https://understandlegacycode.com/blog/ai-prompts-to-understand-legacy-code/">Understand Legacy Code: AI prompts to understand legacy code</a> — practitioner prompts for the same problem.</li>
+		</ul>
+	</section>
+	<footer>
+		<include src="../../author.html" />
+		<include src="../../license.html" />
+	</footer>
+</article>
+</main>
+</body>
+</html>
