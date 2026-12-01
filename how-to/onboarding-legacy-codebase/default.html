@@ -111,7 +111,7 @@ bytes of Go      3,348,924
 			It is “legacy” in the way most codebases you will actually inherit are legacy: it is <em>thirteen years deep</em>, it has been restructured several times, it carries compatibility code for formats that no longer exist, and every important decision in it was made in a conversation you were not in.
 		</p>
 		<p>
-			(If your codebase <em>is</em> a horror story — no tests, no docs, no surviving authors — everything here still applies.  You will just lean harder on Step 4 and Step 7.)
+			(If your codebase <em>is</em> a horror story — no tests, no docs, no surviving authors — everything here still applies.  You will just lean harder on Step 5 and Step 8.)
 		</p>
 	</section>
 	<section>
@@ -238,7 +238,7 @@ $ find . -name '*.go' -not -path './.git/*' -print0 | xargs -0 cat | wc -c
 			</p>
 		</blockquote>
 		<p>
-			Put it in your very first prompt, and keep it in the project's instruction file (Step 5) so you never have to say it again:
+			Put it in your very first prompt, and keep it in the project's instruction file (Step 6) so you never have to say it again:
 		</p>
 		<figure>
 			<pre>
@@ -302,6 +302,7 @@ $ sed -n '100,112p' lib/protocol/encryption.go
 			<li><strong>Survey the territory yourself</strong> — with <code>git</code> and <code>wc</code>, before you open the assistant at all.</li>
 			<li><strong>Ask for a map, not a summary</strong> — file paths you can click, not prose you cannot check.</li>
 			<li><strong>Trace one real path</strong> — end to end, from entry point to effect.</li>
+			<li><strong>Find the core algorithm</strong> — the idea the program exists to express.</li>
 			<li><strong>Do archaeology</strong> — recover the <em>why</em> from the git history.</li>
 			<li><strong>Write the notes down</strong> — into <code>AGENTS.md</code>, for the assistant.</li>
 			<li><strong>Write the articles</strong> — for the humans, including future you.</li>
@@ -322,24 +323,28 @@ $ sed -n '100,112p' lib/protocol/encryption.go
        └────────────────────┬─────────────────────┘    │ loop back
                             ▼                          │ here a lot
        ┌──────────────────────────────────────────┐    │
-       │  4. Archaeology  (git log --follow, -S)  │ ───┘
+       │  4. Algorithm (the idea, not the layout) │    │
+       └────────────────────┬─────────────────────┘    │
+                            ▼                          │
+       ┌──────────────────────────────────────────┐    │
+       │  5. Archaeology  (git log --follow, -S)  │ ───┘
        └────────────────────┬─────────────────────┘
                             ▼
        ┌──────────────────────────────────────────┐
-       │  5. AGENTS.md    (notes for the machine) │
+       │  6. AGENTS.md    (notes for the machine) │
        └────────────────────┬─────────────────────┘
                             ▼
        ┌──────────────────────────────────────────┐
-       │  6. Articles     (notes for the humans)  │
+       │  7. Articles     (notes for the humans)  │
        └────────────────────┬─────────────────────┘
                             ▼
        ┌──────────────────────────────────────────┐
-       │  7. A small change, with evidence        │
+       │  8. A small change, with evidence        │
        └──────────────────────────────────────────┘
 			</pre>
 		</figure>
 		<p>
-			Steps 2, 3 and 4 are a loop, not a line.
+			Steps 2 through 5 are a loop, not a line.
 			You will trace a path, hit something inexplicable, do archaeology on it, and come back with a better map.
 		</p>
 	</section>
@@ -400,7 +405,7 @@ $ git log --format=%ad --date=format:%Y | sort | uniq -c
 		<p>
 			That curve is a <em>story</em>.
 			Two frantic years of construction (2014–2015), then a settling into maintenance, then a bump in 2025.
-			The bump is a clue — something big happened in 2025, and you should find out what.  (You will, in Step 4.)
+			The bump is a clue — something big happened in 2025, and you should find out what.  (You will, in Step 5.)
 		</p>
 		<p>
 			<strong>Who do I ask?</strong>
@@ -447,7 +452,7 @@ $ git log --format=format: --name-only --no-merges -- '*.go' \
 			Second — and this is a <em>free</em> piece of archaeology — some of those paths do not exist any more.
 			There is both <code>internal/auto/gui.files.go</code> and <code>auto/gui.files.go</code>.
 			That means the project has been <strong>restructured</strong>, and the hotspot list is showing you the ghosts.
-			File that away; it becomes important in Step 4.
+			File that away; it becomes important in Step 5.
 		</p>
 		<p>
 			<strong>How do I build and test it?</strong>
@@ -620,7 +625,312 @@ timeouts, and partial states. Cite file:line for each.
 		</p>
 	</section>
 	<section>
-		<h1>Step 4: Archaeology — Recover the <em>Why</em></h1>
+		<h1>Step 4: Find the Core Algorithm</h1>
+		<p>
+			Steps 1 through 3 teach you how a codebase is <em>arranged</em>.
+			They do not teach you what it <em>does</em>.
+		</p>
+		<p>
+			That sounds like a small gap.  It is not.
+			You can follow the first three steps on Syncthing, come away able to navigate the repository, name its packages, and trace a file change all the way out to the network — and still have no idea how two computers decide which copy of a file is the newer one.
+			Which is, more or less, the entire program.
+		</p>
+		<p>
+			The reason this happens is worth understanding, because it is not specific to Syncthing:
+		</p>
+		<blockquote>
+			<p>
+				Every signal used so far is a signal about <strong>change</strong>.
+				The core algorithm is the part that <strong>stopped changing</strong>.
+			</p>
+		</blockquote>
+		<p>
+			Step 1 ranks files by churn.  Step 5 reads commit messages.
+			Both look at where work is still happening — the edges, the integrations, the bug fixes.
+			But the code that expresses the central idea is usually written early, made correct, and then left alone for a decade.
+			It is invisible to churn <em>precisely because it works</em>.
+		</p>
+		<p>
+			In Syncthing the inversion is almost comical.
+			<code>lib/model/model.go</code> sits near the top of the Step 1 hotspot list with <strong>501</strong> commits.
+			The file that defines how two devices compare versions of a file, <code>lib/protocol/vector.go</code>, has <strong>16</strong>.
+		</p>
+		<section>
+			<h1>How To Actually Find It</h1>
+			<p>
+				The signal that works is not churn.  It is <strong>fan-in</strong>: what does the rest of the code <em>depend on</em>?
+			</p>
+			<figure>
+				<pre>
+$ for p in protocol model config db fs scanner ignore versioner connections; do
+      n=$(grep -rl "syncthing/lib/$p\"" --include='*.go' lib internal cmd | wc -l)
+      printf "%-16s %s files\n" "lib/$p" "$n"
+  done
+
+lib/protocol         135 files
+lib/config            79 files
+lib/fs                55 files
+lib/db                33 files
+lib/ignore            12 files
+lib/scanner            9 files
+lib/model              8 files
+lib/versioner          8 files
+lib/connections        5 files
+				</pre>
+			</figure>
+			<p>
+				Read those two lists side by side and the whole shape of the program appears.
+				<code>lib/model</code> is where the <em>work</em> happens — it changes constantly, and almost nothing imports it.
+				<code>lib/protocol</code> barely changes, and <em>everything</em> imports it.
+			</p>
+			<p>
+				That is the signature of a core: <strong>stable, and depended upon</strong>.
+				Churn finds the busiest room in the house; fan-in finds the foundation.
+			</p>
+			<p>
+				Then narrow from the package to the <strong>types</strong>, by counting how often the rest of the code names them:
+			</p>
+			<figure>
+				<pre>
+$ grep -rho "protocol\.FileInfo\b" --include='*.go' lib internal cmd | wc -l
+
+protocol.DeviceID      709 uses
+protocol.FileInfo      531 uses
+protocol.BlockInfo     111 uses
+protocol.Vector         53 uses
+protocol.ClusterConfig  47 uses
+protocol.Index          37 uses
+protocol.Request        34 uses
+protocol.IndexUpdate    26 uses
+				</pre>
+			</figure>
+			<p>
+				There is the vocabulary of the actual algorithm, ranked by how much of the program is built on it.
+				Devices.  Files.  Blocks.  Versions.  Indexes.
+				You now know what to go and read, and you got there without the assistant guessing once.
+			</p>
+			<p>
+				<strong>A heuristic that sounds good and does not work.</strong>
+				It is tempting to look for a high ratio of test code to source code, on the theory that the tricky algorithmic parts attract the most tests.
+				I tried it on Syncthing.  The top of the list is <code>lib/fs/basicfs_watch.go</code> (4.87), <code>lib/versioner/trashcan.go</code> (2.95), <code>lib/model/folder_recvonly.go</code> (2.70) — filesystem and versioning code, all of it platform-specific edge-case handling.
+				<code>vector.go</code> scores 1.18 and does not appear anywhere near the top.
+				Heavy testing marks code that is <em>fiddly</em>, which is not the same as code that is <em>central</em>.
+			</p>
+			<p>
+				That is worth mentioning for its own sake: a plausible heuristic is still a guess until you run it.
+			</p>
+		</section>
+		<section>
+			<h1>Ask Different Questions</h1>
+			<p>
+				Step 3's questions were about control flow — what calls what, in what order.
+				An algorithm is not a control flow.  It is a set of <strong>invariants</strong> and a <strong>state</strong> that those invariants hold true of.
+				No single execution path exhibits an invariant, which is exactly why tracing missed it.
+			</p>
+			<p>
+				So the prompts change shape:
+			</p>
+			<figure>
+				<pre>
+The central data type here is protocol.FileInfo, and the package
+everything imports is lib/protocol. Explain the ALGORITHM, not
+the code path. Specifically:
+
+  - What state does one device hold about a file?
+  - What does a device have to learn from a peer to make progress?
+  - What is the INVARIANT the system is trying to reach?
+  - How does a device decide that its copy is older, newer, or
+    neither?
+  - What happens when the answer is "neither"?
+
+Cite file:line for every mechanism you describe. Where the code
+does not answer the question, say so explicitly rather than
+filling the gap.
+				</pre>
+			</figure>
+			<p>
+				“What happens when the answer is <em>neither</em>?” is the question that opens the lock.
+				It is the conflict case, and in a synchronization system the conflict case <em>is</em> the design.
+			</p>
+			<p>
+				Follow it and you land here, in <code>lib/protocol/vector.go</code>:
+			</p>
+			<figure>
+				<pre><code>
+// Ordering represents the relationship between two Vectors.
+type Ordering int
+
+const (
+	Equal Ordering = iota
+	Greater
+	Lesser
+	ConcurrentLesser
+	ConcurrentGreater
+)
+
+// Compare returns the Ordering that describes a's relation to b.
+func (v Vector) Compare(b Vector) Ordering
+
+// Concurrent returns true when the two vectors are concurrent.
+func (v Vector) Concurrent(b Vector) bool {
+	comp := v.Compare(b)
+	return comp == ConcurrentGreater || comp == ConcurrentLesser
+}
+				</code></pre>
+			</figure>
+			<p>
+				That is the heart of Syncthing, in about forty lines.
+				Files carry <strong>version vectors</strong>.
+				Comparing two of them yields <em>newer</em>, <em>older</em>, <em>same</em> — or <strong>concurrent</strong>, meaning two devices changed the file independently and neither version is authoritative.
+				Concurrent is the technical name for a conflict.
+			</p>
+			<p>
+				There is even a comment in that file admitting where the model leaks:
+			</p>
+			<figure>
+				<pre><code>
+// There's really no such thing as "concurrent lesser" and "concurrent
+// greater" in version vectors, just "concurrent". But it's useful to be able
+// to get a strict ordering between versions for stable sorts and so on, so we
+// return both variants.
+				</code></pre>
+			</figure>
+			<p>
+				None of this is reachable from the hotspot list, the call trace, or the commit log.
+				You get to it by asking what the program is <em>for</em>.
+			</p>
+		</section>
+		<section>
+			<h1>When the Repository Does Not Explain Itself</h1>
+			<p>
+				Here is the part that breaks the rule from earlier in this article, so it needs saying plainly.
+			</p>
+			<p>
+				Syncthing does not document its own algorithm anywhere in the repository.
+				The complete prose documentation of the two packages that matter most is this:
+			</p>
+			<figure>
+				<pre><code>
+// Package model implements folder abstraction and file pulling mechanisms
+// Package protocol implements the Block Exchange Protocol.
+				</code></pre>
+			</figure>
+			<p>
+				No design document.  No <code>docs/</code> directory.  No architecture decision records.
+				This is <em>normal</em>, and you should expect it: the explanation of a mature system usually lives somewhere other than its source tree — a specification, a wiki, a conference talk, a thesis, or somebody's head.
+			</p>
+			<p>
+				For Syncthing it is a published specification, at <a href="https://docs.syncthing.net/specs/bep-v1.html">Block Exchange Protocol v1</a>, which opens:
+			</p>
+			<blockquote>
+				<p>
+					“The Block Exchange Protocol (BEP) is used between two or more <em>devices</em> thus forming a <em>cluster</em>.”
+				</p>
+			</blockquote>
+			<p>
+				and which describes the <code>version</code> field of a file as
+				“a version vector describing the updates performed to a file by all members in the cluster”,
+				and the goal of each device as:
+			</p>
+			<blockquote>
+				<p>
+					“Each device strives to get its folders in sync with the global model by requesting missing or outdated blocks from the other devices in the cluster.”
+				</p>
+			</blockquote>
+			<p>
+				So: <strong>let the specification in</strong>, and amend the citation rule rather than abandoning it:
+			</p>
+			<figure>
+				<pre>
+You may now also use the project's published specification and
+official documentation, not just the repository.
+
+But label every claim with its source:
+    [CODE]  file.go:LINE
+    [SPEC]  the URL and section
+    [GAP]   stated by neither
+
+And flag any place where the code and the specification disagree.
+Those are the most interesting findings you can bring me.
+				</pre>
+			</figure>
+			<p>
+				The <code>[GAP]</code> label is not decoration.  Run this on Syncthing and you hit one immediately.
+			</p>
+			<p>
+				The BEP specification documents version vectors and the global model.
+				But the word “conflict” <em>does not appear in it at all</em>, and it gives no algorithm for computing which files a device needs.
+				It says only that the global model is the union of what every device reports, “with files selected for highest change version”.
+			</p>
+			<p>
+				So the algorithm is split in half, and neither half is sufficient:
+			</p>
+			<figure>
+				<pre>
+                     the sync algorithm
+                            │
+            ┌───────────────┴───────────────┐
+            ▼                               ▼
+     the specification                   the code
+   wire format, message          what "concurrent" means,
+   types, version vector         what to do about it,
+   semantics, global model       how "need" is computed
+            │                               │
+            └───────────────┬───────────────┘
+                            ▼
+              you need BOTH, and the places
+              they disagree are the real findings
+				</pre>
+			</figure>
+			<p>
+				This is the normal condition of a legacy system, not an unusual one.
+				The specification says what two implementations must agree on.
+				The code says what this implementation actually decided in all the cases the specification left open.
+				Onboarding means learning both, and knowing which is which.
+			</p>
+			<p>
+				One warning before you do this.
+				An assistant asked about a well-known project's algorithm, with no in-repository source to cite, will answer from its memory of exactly these public documents — fluently, and with no indication that it did so.
+				That is the LevelDB failure mode from the start of this article, wearing a lab coat.
+				The <code>[SPEC]</code> label exists so that it has to show you the <abbr title="Uniform Resource Locator">URL</abbr>, which you can open.
+			</p>
+		</section>
+		<section>
+			<h1>The Test: Can You State It in One Sentence?</h1>
+			<p>
+				You are done with this step when you can state the algorithm in a sentence or two, without jargon and without looking.
+				For Syncthing, something like:
+			</p>
+			<blockquote>
+				<p>
+					Every device keeps an index of every file it knows about, each tagged with a version vector saying which devices have changed it.
+					Devices send each other their indexes, merge them into a shared picture of what the newest version of each file is, and then request the blocks they are missing.
+					When two version vectors are <em>concurrent</em> — neither newer — the file has been changed in two places at once, and that is a conflict.
+				</p>
+			</blockquote>
+			<p>
+				If you cannot produce that paragraph, you have not finished, no matter how many files you have read.
+			</p>
+			<p>
+				A good way to find out, and a genuinely good use of ten minutes:
+			</p>
+			<figure>
+				<pre>
+Quiz me. Ten questions about how this system decides what to
+synchronize, hardest last. Do not give me the answers until I
+have answered. Then tell me which of my answers were wrong, and
+cite the file:line or spec section that shows why.
+				</pre>
+			</figure>
+			<p>
+				This inverts the usual arrangement, and that is the point.
+				For the whole of this article the assistant has made claims and you have checked them.
+				Here you make the claims and it checks you — which is the only way to find out whether what you have is understanding or a well-organized pile of notes.
+			</p>
+		</section>
+	</section>
+	<section>
+		<h1>Step 5: Archaeology — Recover the <em>Why</em></h1>
 		<p>
 			Here is the thing to internalize about onboarding to a legacy codebase:
 		</p>
@@ -696,7 +1006,7 @@ lib/model/folder_sendrecv.go     2018-05  "ro/rw was a bad name"
 				Look what you just learned from one command.
 			</p>
 			<p>
-				The file is named <code>folder_sendrecv.go</code>, but for its first four years it was <strong>“the puller”</strong> — and that is why the code and the comments inside it still talk about <em>pullers</em>, and why a config field called <code>pullers</code> turns up in Step 4's next example.
+				The file is named <code>folder_sendrecv.go</code>, but for its first four years it was <strong>“the puller”</strong> — and that is why the code and the comments inside it still talk about <em>pullers</em>, and why a config field called <code>pullers</code> turns up in Step 5's next example.
 				You also learned the project's whole structural history: it tried <code>internal/</code> and <em>reversed the decision</em> ten months later.
 				That is a real architectural opinion — “this library is meant to be importable” — that is written down nowhere except here.
 			</p>
@@ -900,12 +1210,12 @@ LegacyDatabase LocationEnum = "legacyDatabase"
 				</p>
 			</blockquote>
 			<p>
-				This is the failure mode that will actually bite you, and it is why Step 5 exists.
+				This is the failure mode that will actually bite you, and it is why Step 6 exists.
 			</p>
 		</section>
 	</section>
 	<section>
-		<h1>Step 5: Write It Down for the Machine — <code>AGENTS.md</code></h1>
+		<h1>Step 6: Write It Down for the Machine — <code>AGENTS.md</code></h1>
 		<p>
 			You have now spent hours learning things.
 			If you stop here, every one of them evaporates when the session ends — and the <em>next</em> session starts by confidently telling you about LevelDB again.
@@ -967,8 +1277,26 @@ LegacyDatabase LocationEnum = "legacyDatabase"
 
 Syncthing: continuous file synchronization. Go. ~121k lines, 548 files.
 Entry point for the main binary: cmd/syncthing/main.go.
-The heart of the program is lib/model/ — four of the ten most-changed
-files in the repo live there.
+
+There are TWO centres here. Do not confuse them:
+  - lib/model/ is where the WORK happens. Four of the ten most-changed
+    files live there. Almost nothing imports it (8 files).
+  - lib/protocol/ is the CORE. 135 files import it, and it barely
+    changes. The algorithm lives here.
+
+## The algorithm, in one paragraph
+
+Every device keeps an index of every file it knows about, each tagged
+with a version vector (lib/protocol/vector.go) recording which devices
+have changed it. Devices send each other their indexes, merge them
+into a shared picture of the newest version of each file, and request
+the blocks they are missing. When two version vectors compare as
+"concurrent" (Vector.Concurrent) neither copy is newer — the file was
+changed in two places at once, and that is a conflict.
+
+Wire format: https://docs.syncthing.net/specs/bep-v1.html
+That spec does NOT define conflict handling or how "need" is computed.
+Those exist only in the code.
 
 ## Facts that are newer than your training data
 
@@ -1029,7 +1357,7 @@ files in the repo live there.
 		<p>
 			Claude Code will also draft the file for you — <code>/init</code> “analyzes your codebase and creates a file with build commands, test instructions, and project conventions it discovers”.
 			That is a good <em>starting point</em> and a poor <em>ending point</em>: <code>/init</code> can only write down what is visible in the current checkout, which is precisely the knowledge you did not need help with.
-			The valuable half of the file is the half that came out of Step 4.
+			The valuable half of the file is the half that came out of Step 5.
 		</p>
 		<p>
 			Two pieces of discipline:
@@ -1048,7 +1376,7 @@ files in the repo live there.
 		</ul>
 	</section>
 	<section>
-		<h1>Step 6: Write It Down for the Humans — The Onboarding Articles</h1>
+		<h1>Step 7: Write It Down for the Humans — The Onboarding Articles</h1>
 		<p>
 			<code>AGENTS.md</code> is terse, negative, and written for a machine that can already read the code.
 			It is a bad way to teach a person.
@@ -1083,7 +1411,7 @@ files in the repo live there.
 			<dt>3. <em>The Weird Parts</em> — “why the code that looks wrong is right”</dt>
 			<dd>
 				<p>
-					Step 4's archaeology, written up as short stories.
+					Step 5's archaeology, written up as short stories.
 					The puller rename.  The <code>internal/</code> reversal.  The LevelDB-to-SQLite migration and why <code>olddb/</code> must survive.  The encryption fallback and which peers depend on it.
 				</p>
 				<p>
@@ -1132,7 +1460,7 @@ not actually verified, do not write it — list it at the end under
 		</p>
 	</section>
 	<section>
-		<h1>Step 7: Prove It — Make a Small Change</h1>
+		<h1>Step 8: Prove It — Make a Small Change</h1>
 		<p>
 			You do not understand a codebase because you read it.
 			You understand it when you can change it and know you were right.
@@ -1275,7 +1603,7 @@ wrong — fix the test, not the code.
 					Write findings to a file as you go, then clear the context and start fresh with the file.
 					The relevant advice is blunt: “<code>/clear</code> between unrelated tasks.  It costs nothing.”
 					This is the same principle as the “structured note-taking” strategy — “the agent regularly writes notes persisted to memory outside of the context window”.
-					<code>AGENTS.md</code> is that note file, and it is why Step 5 is a step and not an afterthought.
+					<code>AGENTS.md</code> is that note file, and it is why Step 6 is a step and not an afterthought.
 				</p>
 			</dd>
 
@@ -1328,6 +1656,7 @@ wrong — fix the test, not the code.
 			<li><strong>Demand <code>file:line</code> on every claim</strong>, and spot-check two or three per answer.  Asking twice is not checking; wrong answers are stable.</li>
 			<li><strong>Ask for a map, not a summary.</strong>  Falsifiable structure beats fluent prose.  Give it permission to say UNSURE.</li>
 			<li><strong>Trace one real path end to end</strong>, and give it permission to say “LOST THE TRAIL HERE”.  Then re-walk it for the error paths.</li>
+			<li><strong>Find the core algorithm.</strong>  Churn and commit messages point at the edges; the central idea is the code that stopped changing.  Rank packages by how many files <em>import</em> them, and ask about invariants and state rather than call paths.</li>
 			<li><strong>Do archaeology for the <em>why</em>.</strong>  <code>git log --follow</code> for renames, <code>git log -S</code> for magic numbers and strange comments, <code>git log --grep</code> for the big migrations.  The code has the what; only the history has the why.</li>
 			<li><strong>Write <code>AGENTS.md</code> for the machine</strong> — short, and mostly the things that are unguessable: reversed decisions, lying vocabulary, weird code that something depends on, and facts newer than the model's training data.</li>
 			<li><strong>Write the articles for the humans</strong> — the Tour, the Trace, the Weird Parts, the Glossary — from verified findings only.  Then edit them yourself.</li>
@@ -1338,6 +1667,8 @@ wrong — fix the test, not the code.
 		<h1>Sources</h1>
 		<ul>
 			<li><a href="https://github.com/syncthing/syncthing">Syncthing</a> — the codebase used for every example in this article.  All commands were run on 2026-12-01 against <code>76540b6d21c800b81bfd464459ee464b986a3bf3</code>.</li>
+			<li><a href="https://docs.syncthing.net/specs/bep-v1.html">Block Exchange Protocol v1</a> — Syncthing's published wire specification.  The source of the algorithm's vocabulary, and the illustration in Step 4 of a specification that documents version vectors but never once uses the word “conflict”.</li>
+			<li><a href="https://docs.syncthing.net/specs/index.html">Syncthing: Specifications</a> and <a href="https://docs.syncthing.net/">the Syncthing documentation</a> — the project's explanation of itself, which lives outside the repository.</li>
 			<li><a href="https://agents.md/"><code>AGENTS.md</code></a> — the open format for instructing coding agents, now stewarded by the <a href="https://aaif.io">Agentic AI Foundation</a> under the Linux Foundation.  Repository: <a href="https://github.com/agentsmd/agents.md"><code>agentsmd/agents.md</code></a>.</li>
 			<li><a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents">Effective context engineering for AI agents</a> — Anthropic, 2025-09-29.  Source of the “context rot”, “attention budget”, “smallest possible set of high-signal tokens”, just-in-time retrieval, compaction, note-taking, and sub-agent material.</li>
 			<li><a href="https://www.trychroma.com/research/context-rot">Context Rot: How Increasing Input Tokens Impacts LLM Performance</a> — Kelly Hong, Anton Troynikov, Jeff Huber; Chroma, 2025-07-14.  18 models; the distractor and haystack-coherence findings.</li>
